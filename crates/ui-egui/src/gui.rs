@@ -330,6 +330,7 @@ pub struct TxForm {
     pub repeat: bool,
     pub every: String,
     pub unit: String,
+    pub end: RepeatEnd,
     pub error: String,
 }
 
@@ -376,6 +377,42 @@ pub struct AccountForm {
     pub error: String,
 }
 
+/// How a repetition ends, as a form has it.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum EndKind {
+    #[default]
+    Never,
+    OnDate,
+    After,
+}
+
+/// The end of a repetition in a form: never, on a date, or after a number of times.
+#[derive(Clone, Default)]
+pub struct RepeatEnd {
+    pub kind: EndKind,
+    pub date: String,
+    pub times: String,
+}
+
+impl RepeatEnd {
+    /// The last date of a repetition whose first occurrence is on `first`.
+    pub fn until(&self, first: NaiveDate, every: i64, unit: &str) -> anyhow::Result<Option<NaiveDate>> {
+        Ok(match self.kind {
+            EndKind::Never => None,
+            EndKind::OnDate => Some(
+                cashcraft_engine::money::parse_date(&self.date)
+                    .ok_or_else(|| anyhow::anyhow!(tr("the last date is not valid")))?,
+            ),
+            EndKind::After => {
+                let times: i64 = self.times.trim().parse().map_err(|_| {
+                    anyhow::anyhow!(trf("the number of times goes from 1 to {max}", &[("max", &db::MAX_TIMES)]))
+                })?;
+                Some(db::last_of(first, every, unit, times)?)
+            }
+        })
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct SchedForm {
     pub account: Option<i64>,
@@ -389,6 +426,7 @@ pub struct SchedForm {
     pub date: String,
     pub every: String,
     pub unit: String,
+    pub end: RepeatEnd,
     /// The date of the transaction it is made from, and the due date the form wrote: while the due
     /// date is still that one, it follows the repetition when that changes.
     pub from: Option<(NaiveDate, String)>,
@@ -1196,6 +1234,7 @@ impl App {
             date: fmt_date(next),
             every: s.every.to_string(),
             unit: s.unit,
+            end: RepeatEnd::default(),
             from: Some((date, fmt_date(next))),
             error: String::new(),
         }));

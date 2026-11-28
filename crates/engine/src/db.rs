@@ -217,6 +217,8 @@ pub struct NewScheduled {
     pub next_date: NaiveDate,
     pub every: i64,
     pub unit: String,
+    /// The last day it may fall on; none: it repeats for ever.
+    pub until: Option<NaiveDate>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -246,6 +248,8 @@ pub struct Scheduled {
     pub next_date: NaiveDate,
     pub every: i64,
     pub unit: String,
+    /// The last day it may fall on; none: it repeats for ever.
+    pub until: Option<NaiveDate>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -341,8 +345,8 @@ pub struct Db {
 /// with another name so that an older program fails to write, 8 the rules with conditions and order, the
 /// tags and the texts of the bank, in tables with other names, 9 the reconciliations with the bank, with the postings
 /// in a table with another name again, 10 the envelopes, 11 the values of investment accounts: see `docs/ledger.md`,
-/// `docs/reconcile.md`, `docs/envelopes.md` and `docs/investments.md`).
-pub const SCHEMA_VERSION: i64 = 11;
+/// `docs/reconcile.md`, `docs/envelopes.md` and `docs/investments.md`), 12 the last date of a scheduled item.
+pub const SCHEMA_VERSION: i64 = 12;
 
 /// Tables of formats 0 and 1 with their name in 2. The rules have another one since 8. A window of an older program that has the file open
 /// fails at once when it writes to one, instead of doing half of what it was asked.
@@ -381,7 +385,8 @@ CREATE TABLE IF NOT EXISTS scheduled_items (
     category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
     next_date TEXT NOT NULL,
     every INTEGER NOT NULL DEFAULT 1,
-    unit TEXT NOT NULL DEFAULT 'month'
+    unit TEXT NOT NULL DEFAULT 'month',
+    last_date TEXT
 );
 "#;
 
@@ -1374,7 +1379,7 @@ impl Db {
         let cats: HashMap<i64, String> = self.categories()?.into_iter().map(|c| (c.id, c.path)).collect();
         let mut st = self.conn.prepare(
             "SELECT s.id, s.account_id, a.name, s.to_account_id, s.amount, s.payee, s.memo, s.category_id,
-                    s.next_date, s.every, s.unit
+                    s.next_date, s.every, s.unit, s.last_date
              FROM scheduled_items s JOIN accounts a ON a.id=s.account_id ORDER BY s.next_date",
         )?;
         let rows = st.query_map([], |r| {
@@ -1391,6 +1396,7 @@ impl Db {
                 next_date: s2d(&r.get::<_, String>(8)?),
                 every: r.get(9)?,
                 unit: r.get(10)?,
+                until: r.get::<_, Option<String>>(11)?.map(|d| s2d(&d)),
             })
         })?;
         let mut out = Vec::new();
@@ -1404,18 +1410,19 @@ impl Db {
 
     pub fn add_scheduled(&self, s: &NewScheduled) -> Result<i64> {
         let unit = normalize_unit(&s.unit)?;
-        if !(1..=1000).contains(&s.every) {
-            bail!(tr("the repetition goes from 1 to 1000"));
-        }
+        check_every(s.every)?;
         if let Some(to) = s.to_account_id {
             if s.account_id == to {
                 bail!(tr("the two accounts of the transfer are the same"));
             }
             self.check_transfer(s.account_id, to)?;
         }
+        if s.until.is_some_and(|u| u < s.next_date) {
+            bail!(tr("the last date comes before the first one"));
+        }
         self.conn.execute(
-            "INSERT INTO scheduled_items(account_id,to_account_id,amount,payee,memo,category_id,next_date,every,unit,id)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+            "INSERT INTO scheduled_items(account_id,to_account_id,amount,payee,memo,category_id,next_date,every,unit,id,last_date)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
             params![
                 s.account_id,
                 s.to_account_id,
@@ -1426,7 +1433,8 @@ impl Db {
                 d2s(s.next_date),
                 s.every,
                 unit,
-                self.new_id("scheduled_items")?
+                self.new_id("scheduled_items")?,
+                s.until.map(d2s)
             ],
         )?;
         Ok(self.conn.last_insert_rowid())
@@ -1469,6 +1477,7 @@ impl Db {
             next_date: advance(t.date, 1, "month"),
             every: 1,
             unit: "month".into(),
+            until: None,
         })
     }
 
@@ -1540,7 +1549,8 @@ impl Db {
         let mut n = 0;
         let mut date = s.next_date;
         let mut guard = 0;
-        while date <= until && guard < 500 {
+        let last = s.until.map_or(until, |u| u.min(until));
+        while date <= last && guard < 500 {
             guard += 1;
             match s.to_account_id {
                 Some(to) => {
@@ -1564,7 +1574,10 @@ impl Db {
             n += 1;
             date = advance(date, s.every, &s.unit);
         }
-        if date != s.next_date {
+        if s.until.is_some_and(|u| date > u) {
+            // Every occurrence is in the books: nothing is left to schedule.
+            self.delete_scheduled(s.id)?;
+        } else if date != s.next_date {
             self.conn.execute("UPDATE scheduled_items SET next_date=?2 WHERE id=?1", params![s.id, d2s(date)])?;
         }
         Ok(n)
@@ -1582,6 +1595,45 @@ impl Db {
             self.set_meta("demo", "0")
         })
     }
+}
+
+/// The most times a repetition can be counted.
+pub const MAX_TIMES: i64 = 1000;
+
+/// The day of the last of `times` occurrences, the first on `first`, every `every` `unit`.
+pub fn last_of(first: NaiveDate, every: i64, unit: &str, times: i64) -> Result<NaiveDate> {
+    check_every(every)?;
+    if !(1..=MAX_TIMES).contains(&times) {
+        bail!(trf("the number of times goes from 1 to {max}", &[("max", &MAX_TIMES)]));
+    }
+    let unit = normalize_unit(unit)?;
+    let mut day = first;
+    for _ in 1..times {
+        day = advance(day, every, unit);
+    }
+    Ok(day)
+}
+
+/// Refuses a repetition of fewer than 1 or more than 1000 units.
+pub fn check_every(every: i64) -> Result<()> {
+    if !(1..=1000).contains(&every) {
+        bail!(tr("the repetition goes from 1 to 1000"));
+    }
+    Ok(())
+}
+
+/// The day of the last occurrence from `first` that falls on or before `until`; none when it is more than
+/// [`MAX_TIMES`] occurrences away, so that a preview stays cheap.
+pub fn last_on_or_before(first: NaiveDate, every: i64, unit: &str, until: NaiveDate) -> Option<NaiveDate> {
+    let mut day = first;
+    for _ in 0..MAX_TIMES {
+        let next = advance(day, every, unit);
+        if next > until || next <= day {
+            return Some(day);
+        }
+        day = next;
+    }
+    None
 }
 
 pub fn normalize_unit(u: &str) -> Result<&'static str> {

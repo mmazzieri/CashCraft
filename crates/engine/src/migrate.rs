@@ -175,7 +175,8 @@ impl Db {
         let ruled = sound_cards && self.has_table("transaction_rules")?;
         let ninth = ruled && renamed && self.has_table("reconciliations")? && self.has_table("posting_ids")?;
         let tenth = ninth && self.has_table("envelope_changes")?;
-        let current = tenth && self.has_table("valuations")?;
+        let eleventh = tenth && self.has_table("valuations")?;
+        let current = eleventh && self.has_column("scheduled_items", "last_date")?;
         if current && !self.has_leftovers()? {
             return self.drop_leftovers();
         }
@@ -183,6 +184,7 @@ impl Db {
         let from = match (again, dated, current) {
             (false, _, _) => 1,
             (_, false, _) => 2,
+            (_, _, false) if eleventh => 11,
             (_, _, false) if tenth => 10,
             (_, _, false) if ninth => 9,
             (_, _, false) if ruled && eighth_table => 8,
@@ -243,6 +245,9 @@ impl Db {
             self.conn.execute_batch(POSTING_IDS)?;
             self.conn.execute_batch(ENVELOPE_SCHEMA)?;
             self.conn.execute_batch(VALUATION_SCHEMA)?;
+            if self.has_table("scheduled_items")? && !self.has_column("scheduled_items", "last_date")? {
+                self.conn.execute_batch("ALTER TABLE scheduled_items ADD COLUMN last_date TEXT")?;
+            }
             Ok(())
         })();
         if done.is_err()

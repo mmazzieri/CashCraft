@@ -126,7 +126,8 @@ read nor write a posting any more. The columns `date`, `origin`, `other_hashes`,
 added where they are missing, and the dates of sides left alone put right, after a copy as
 `cashcraft.v2-backup.db` (or `v3` to `v9`) with the rules below. Format 9 adds the tables of the reconciliations
 ([reconcile.md](reconcile.md)), format 10 those of the envelopes ([envelopes.md](envelopes.md)), format 11 the values of
-investment accounts and *Changes in value* ([investments.md](investments.md)). Lines with an import hash on a card with
+investment accounts and *Changes in value* ([investments.md](investments.md)), format 12 the last date of a scheduled
+transaction (`scheduled_items.last_date`; none in an older file: it repeats for ever). Lines with an import hash on a card with
 statements of format 4 are taken as rows of those statements.
 
 ## Migration from formats 0 and 1

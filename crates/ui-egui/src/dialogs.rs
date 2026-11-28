@@ -2,9 +2,9 @@
 
 use crate::gui::AccountForm;
 use crate::gui::{
-    App, CardPayments, Dialog, ImportState, PREVIEWED, Period, SchedForm, TurnForm, TxForm, View, account_combo, card,
-    category_combo, column_combo, cut, error_text, expense_toggle, form_row, kind_icon, money, pal, primary_button,
-    section_title,
+    App, CardPayments, Dialog, EndKind, ImportState, PREVIEWED, Period, RepeatEnd, SchedForm, TurnForm, TxForm, View,
+    account_combo, card, category_combo, column_combo, cut, error_text, expense_toggle, form_row, kind_icon, money,
+    pal, primary_button, section_title,
 };
 use crate::reconcile::Unlock;
 use anyhow::Result;
@@ -129,6 +129,7 @@ impl App {
                         });
                         if f.repeat {
                             form_row(ui, tr("Repeat every"), |ui| repeat_every(ui, "txunit", &mut f.every, &mut f.unit));
+                            form_row(ui, tr("Ends"), |ui| repeat_end(ui, "txend", &mut f.end));
                             ui.label(RichText::new(repeat_note(f)).color(pal().muted).size(12.5));
                         }
                     }
@@ -343,6 +344,7 @@ impl App {
                             ui.selectable_value(&mut f.unit, "year".to_string(), tr("years"));
                         });
                     });
+                    form_row(ui, tr("Ends"), |ui| repeat_end(ui, "schend", &mut f.end));
                     follow_repetition(f, (&every_was, &unit_was));
                     if !f.error.is_empty() {
                         ui.label(RichText::new(&f.error).color(pal().red));
@@ -375,6 +377,7 @@ impl App {
                                     f.memo.clone()
                                 };
                                 let cat = if f.transfer { None } else { f.category };
+                                let until = f.end.until(d, every, &f.unit)?;
                                 self.db.add_scheduled(&NewScheduled {
                                     account_id: acc,
                                     to_account_id: to,
@@ -385,6 +388,7 @@ impl App {
                                     next_date: d,
                                     every,
                                     unit: f.unit.clone(),
+                                    until,
                                 })?;
                                 Ok(tr("Scheduled transaction added").into())
                             })();
@@ -834,15 +838,16 @@ impl App {
             next_date: date,
             every,
             unit: f.unit.clone(),
+            until: f.end.until(date, every, &f.unit)?,
         };
         // A transfer has no tags: the field is hidden then, but keeps what was typed before switching.
         let tags: &[String] = if to.is_some() { &[] } else { tags };
         let cleared = f.cleared && to.is_none() && s.next_date <= db::today();
         let done = self.db.add_repeating(&s, tags, cleared, db::today())?;
-        Ok(if done.ids.is_empty() {
-            trf("Scheduled from {date}", &[("date", &fmt_date(done.next_date))]).to_string()
-        } else {
-            trf("Recorded, and scheduled from {date}", &[("date", &fmt_date(done.next_date))]).to_string()
+        Ok(match done.next_date {
+            None => tr("Recorded; it was the last one, nothing is scheduled").to_string(),
+            Some(next) if done.ids.is_empty() => trf("Scheduled from {date}", &[("date", &fmt_date(next))]).to_string(),
+            Some(next) => trf("Recorded, and scheduled from {date}", &[("date", &fmt_date(next))]).to_string(),
         })
     }
 
@@ -1621,6 +1626,30 @@ pub(crate) fn repeat_every(ui: &mut Ui, salt: &str, every: &mut String, unit: &m
     });
 }
 
+/// How a repetition ends: never, on a date, or after a number of times.
+pub(crate) fn repeat_end(ui: &mut Ui, salt: &str, end: &mut RepeatEnd) {
+    let label = |k: EndKind| match k {
+        EndKind::Never => tr("never"),
+        EndKind::OnDate => tr("on"),
+        EndKind::After => tr("after"),
+    };
+    egui::ComboBox::from_id_salt(salt).selected_text(label(end.kind)).show_ui(ui, |ui| {
+        for k in [EndKind::Never, EndKind::OnDate, EndKind::After] {
+            ui.selectable_value(&mut end.kind, k, label(k));
+        }
+    });
+    match end.kind {
+        EndKind::Never => {}
+        EndKind::OnDate => {
+            ui.add(egui::TextEdit::singleline(&mut end.date).hint_text(tr("yyyy-mm-dd")).desired_width(110.0));
+        }
+        EndKind::After => {
+            ui.add(egui::TextEdit::singleline(&mut end.times).desired_width(40.0));
+            ui.label(tr("times"));
+        }
+    }
+}
+
 /// What saving a movement that repeats will do, in one line.
 pub(crate) fn repeat_note(f: &TxForm) -> String {
     let Some(date) = parse_date(&f.date) else {
@@ -1635,9 +1664,20 @@ pub(crate) fn repeat_note(f: &TxForm) -> String {
     }
     let every = f.every.trim().parse().unwrap_or(1);
     let next = db::advance(date, every, &f.unit);
-    trf(
+    let last = f.end.until(date, every, &f.unit).ok().flatten();
+    if last.is_some_and(|l| next > l) {
+        return trf("Recorded on {date}; it is the only one, nothing is scheduled.", &[("date", &fmt_date(date))])
+            .to_string();
+    }
+    let note = trf(
         "Recorded on {date}; the next ones are scheduled from {next}.",
         &[("date", &fmt_date(date)), ("next", &fmt_date(next))],
-    )
-    .to_string()
+    );
+    match last {
+        Some(l) => match db::last_on_or_before(date, every, &f.unit, l) {
+            Some(day) => format!("{note} {}", trf("The last one is on {date}.", &[("date", &fmt_date(day))])),
+            None => format!("{note} {}", trf("They end by {date}.", &[("date", &fmt_date(l))])),
+        },
+        None => note,
+    }
 }

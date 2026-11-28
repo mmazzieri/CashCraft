@@ -51,6 +51,12 @@ pub enum Cmd {
         /// Repeat it: day, week, month or year (default month)
         #[arg(long)]
         unit: Option<String>,
+        /// End the repetition: the last day it may fall on
+        #[arg(long)]
+        until: Option<String>,
+        /// End the repetition after this many times in all, the first included
+        #[arg(long)]
+        times: Option<i64>,
     },
     /// Import a statement (CSV, .xls, OFX or the PDF of a credit card) into an account
     #[command(visible_alias = "importa")]
@@ -327,6 +333,12 @@ pub enum TxCmd {
         /// Repeat it: day, week, month or year (default month)
         #[arg(long)]
         unit: Option<String>,
+        /// End the repetition: the last day it may fall on
+        #[arg(long)]
+        until: Option<String>,
+        /// End the repetition after this many times in all, the first included
+        #[arg(long)]
+        times: Option<i64>,
     },
     /// Change a transaction
     Edit {
@@ -746,36 +758,45 @@ pub enum ReportCmd {
     },
 }
 
+#[derive(Args, Debug)]
+pub struct SchedAdd {
+    /// Id of the transaction to start from; the other options change what they name
+    #[arg(long)]
+    pub from_transaction: Option<i64>,
+    #[arg(long, short)]
+    pub account: Option<String>,
+    #[arg(long, allow_hyphen_values = true)]
+    pub amount: Option<String>,
+    #[arg(long, short)]
+    pub payee: Option<String>,
+    #[arg(long)]
+    pub next: Option<String>,
+    #[arg(long, default_value_t = 1)]
+    pub every: i64,
+    /// day, week, month, year
+    #[arg(long, default_value = "month")]
+    pub unit: String,
+    /// The last day it may fall on
+    #[arg(long)]
+    pub until: Option<String>,
+    /// How many times in all from the next date, instead of --until
+    #[arg(long)]
+    pub times: Option<i64>,
+    #[arg(long, short)]
+    pub category: Option<String>,
+    #[arg(long)]
+    pub memo: Option<String>,
+    #[arg(long)]
+    pub to_account: Option<String>,
+}
+
 #[derive(Subcommand, Debug)]
 pub enum SchedCmd {
     /// List the scheduled transactions
     List,
     /// Add a recurring transaction, or a transfer with --to-account; with --from-transaction, start
     /// from a transaction in the register (the next date is one period after it)
-    Add {
-        /// Id of the transaction to start from; the other options change what they name
-        #[arg(long)]
-        from_transaction: Option<i64>,
-        #[arg(long, short)]
-        account: Option<String>,
-        #[arg(long, allow_hyphen_values = true)]
-        amount: Option<String>,
-        #[arg(long, short)]
-        payee: Option<String>,
-        #[arg(long)]
-        next: Option<String>,
-        #[arg(long, default_value_t = 1)]
-        every: i64,
-        /// day, week, month, year
-        #[arg(long, default_value = "month")]
-        unit: String,
-        #[arg(long, short)]
-        category: Option<String>,
-        #[arg(long)]
-        memo: Option<String>,
-        #[arg(long)]
-        to_account: Option<String>,
-    },
+    Add(Box<SchedAdd>),
     /// Delete a scheduled transaction
     Delete { id: i64 },
     /// Record the scheduled transactions that are due
@@ -994,7 +1015,7 @@ pub fn run(db: &Db, guard: &Guard, cmd: Cmd, as_json: bool) -> Result<()> {
                     ("limit", v(limit)),
                 ]),
             ),
-            TxCmd::Add { account, amount, payee, date, category, memo, tags, cleared, every, unit } => (
+            TxCmd::Add { account, amount, payee, date, category, memo, tags, cleared, every, unit, until, times } => (
                 "add_transaction",
                 args(&[
                     ("account", v(account)),
@@ -1007,6 +1028,8 @@ pub fn run(db: &Db, guard: &Guard, cmd: Cmd, as_json: bool) -> Result<()> {
                     ("cleared", v(cleared)),
                     ("every", every.map(|e| json!(e))),
                     ("unit", o(&unit)),
+                    ("until", o(&until)),
+                    ("times", times.map(|n| json!(n))),
                 ]),
             ),
             TxCmd::Edit { id, amount, payee, date, category, memo, tags, cleared, unreconcile } => (
@@ -1047,7 +1070,7 @@ pub fn run(db: &Db, guard: &Guard, cmd: Cmd, as_json: bool) -> Result<()> {
                 ]),
             ),
         },
-        Cmd::Transfer { from, to, amount, date, memo, every, unit } => (
+        Cmd::Transfer { from, to, amount, date, memo, every, unit, until, times } => (
             "add_transfer",
             args(&[
                 ("from", v(from)),
@@ -1057,6 +1080,8 @@ pub fn run(db: &Db, guard: &Guard, cmd: Cmd, as_json: bool) -> Result<()> {
                 ("memo", o(&memo)),
                 ("every", every.map(|e| json!(e))),
                 ("unit", o(&unit)),
+                ("until", o(&until)),
+                ("times", times.map(|n| json!(n))),
             ]),
         ),
         Cmd::Import { file, account, dry_run, allow_mismatch, any_account, skip_rows, add_rows, cols } => {
@@ -1239,32 +1264,39 @@ pub fn run(db: &Db, guard: &Guard, cmd: Cmd, as_json: bool) -> Result<()> {
         },
         Cmd::Scheduled(c) => match c {
             SchedCmd::List => ("list_scheduled", json!({})),
-            SchedCmd::Add {
-                from_transaction,
-                account,
-                amount,
-                payee,
-                next,
-                every,
-                unit,
-                category,
-                memo,
-                to_account,
-            } => (
-                "add_scheduled",
-                args(&[
-                    ("from_transaction", from_transaction.map(|id| json!(id))),
-                    ("account", o(&account)),
-                    ("amount", o(&amount)),
-                    ("payee", o(&payee)),
-                    ("next_date", o(&next)),
-                    ("every", v(every)),
-                    ("unit", v(unit)),
-                    ("category", o(&category)),
-                    ("memo", o(&memo)),
-                    ("to_account", o(&to_account)),
-                ]),
-            ),
+            SchedCmd::Add(add) => {
+                let SchedAdd {
+                    from_transaction,
+                    account,
+                    amount,
+                    payee,
+                    next,
+                    every,
+                    unit,
+                    until,
+                    times,
+                    category,
+                    memo,
+                    to_account,
+                } = *add;
+                (
+                    "add_scheduled",
+                    args(&[
+                        ("from_transaction", from_transaction.map(|id| json!(id))),
+                        ("account", o(&account)),
+                        ("amount", o(&amount)),
+                        ("payee", o(&payee)),
+                        ("next_date", o(&next)),
+                        ("every", v(every)),
+                        ("unit", v(unit)),
+                        ("until", o(&until)),
+                        ("times", times.map(|n| json!(n))),
+                        ("category", o(&category)),
+                        ("memo", o(&memo)),
+                        ("to_account", o(&to_account)),
+                    ]),
+                )
+            }
             SchedCmd::Delete { id } => ("delete_scheduled", args(&[("id", v(id))])),
             SchedCmd::Post { until } => ("post_scheduled", args(&[("until", o(&until))])),
         },
@@ -2052,6 +2084,12 @@ fn print_human(tool: &str, r: &Value) {
         }
         "list_scheduled" => {
             for x in arr("scheduled") {
+                let every =
+                    cashcraft_engine::db::unit_label(&st(field(&x, "unit")), field(&x, "every").as_i64().unwrap_or(1));
+                let repetition = match field(&x, "until") {
+                    Value::Null => every,
+                    last => trf("{every}, until {date}", &[("every", &every), ("date", &date(last))]),
+                };
                 println!(
                     "{:>4}  {}  {:<16} {:<28} {:>12}  {}",
                     st(field(&x, "id")),
@@ -2059,7 +2097,7 @@ fn print_human(tool: &str, r: &Value) {
                     cut(&st(field(&x, "account")), 16),
                     cut(&st(field(&x, "payee")), 28),
                     eur(field(&x, "amount")),
-                    cashcraft_engine::db::unit_label(&st(field(&x, "unit")), field(&x, "every").as_i64().unwrap_or(1))
+                    repetition
                 );
             }
         }

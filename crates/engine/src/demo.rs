@@ -164,6 +164,7 @@ pub fn seed(db: &Db) -> Result<()> {
             next_date: next(day),
             every: 1,
             unit: "month".into(),
+            until: None,
         })?;
     }
     db.set_meta("demo", "1")?;
