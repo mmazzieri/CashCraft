@@ -6,6 +6,7 @@
 
 use crate::db::{Cents, Db, TxEdit, TxKind, d2s, s2d};
 use crate::i18n::{tr, trf};
+use crate::invoices::{RECEIVABLES, VAT_PAYABLE};
 use crate::money::{MAX_AMOUNT, fmt_machine};
 use crate::valuations::MARKET_VALUE;
 use anyhow::{Context, Result, anyhow, bail};
@@ -978,6 +979,9 @@ impl Db {
         if self.load_draft(id)?.opening.is_some() {
             bail!(tr("the opening balance is changed in the account"));
         }
+        if let Some(doc) = self.document_of_entry(id)? {
+            bail!(trf("the entry is that of {document}: it is corrected with a credit note", &[("document", &doc)]));
+        }
         self.remove_entry(id)
     }
 
@@ -1067,6 +1071,8 @@ impl Db {
                 Some(OPENING) => tr("Opening balances").into(),
                 Some(UNCATEGORIZED) => tr("Uncategorized").into(),
                 Some(MARKET_VALUE) => tr("Changes in value").into(),
+                Some(RECEIVABLES) => tr("Receivables").into(),
+                Some(VAT_PAYABLE) => tr("VAT payable").into(),
                 _ => r.get(3)?,
             };
             Ok(LedgerAccount {

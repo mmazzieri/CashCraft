@@ -19,6 +19,8 @@ use chrono::{Datelike, Months, NaiveDate};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
+mod sales;
+
 pub struct ToolDef {
     pub name: &'static str,
     pub description: &'static str,
@@ -303,6 +305,7 @@ const RECONCILIATION: &str = "Id of the reconciliation, from start_reconciliatio
 
 pub fn tools() -> Vec<ToolDef> {
     let mut all = definitions();
+    all.extend(sales::definitions());
     for t in all.iter_mut().filter(|t| UNRECONCILING.contains(&t.name)) {
         if let Some(p) = t.schema.get_mut("properties").and_then(Value::as_object_mut) {
             p.insert("unreconcile".into(), b(UNRECONCILE));
@@ -1106,8 +1109,10 @@ fn month_arg(s: &str) -> Result<NaiveDate> {
 
 /// Converte ricorsivamente i campi in centesimi in euro.
 fn to_eur(v: Value) -> Value {
-    const KEYS: [&str; 26] = [
+    const KEYS: [&str; 28] = [
         "amount",
+        "unit_price",
+        "tax",
         "balance",
         "opening_balance",
         "total",
@@ -2432,7 +2437,10 @@ fn call_op(db: &Db, name: &str, a: &Value, roots: Option<&Roots>) -> Result<Valu
             json!({"ok": v.problems.is_empty(), "entries": v.entries, "postings": v.postings,
                    "problems": v.problems, "message": message})
         }
-        other => bail!(trf("unknown operation \"{name}\"", &[("name", &other)])),
+        other => match sales::call(db, other, a)? {
+            Some(v) => v,
+            None => bail!(trf("unknown operation \"{name}\"", &[("name", &other)])),
+        },
     })
 }
 

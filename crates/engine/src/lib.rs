@@ -12,6 +12,7 @@ pub mod envelopes;
 pub mod forecast;
 pub mod i18n;
 pub mod importer;
+pub mod invoices;
 pub mod layouts;
 pub mod ledger;
 mod migrate;
