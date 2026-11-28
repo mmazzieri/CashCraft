@@ -1,6 +1,6 @@
-//! Above the register: the balance of the account month by month and, for an investment account, its value: what
-//! it is worth, what was put in and what it gained, the values written so far and a row to write today's, all from
-//! `cashcraft_engine::valuations`.
+//! The balance of an account month by month, below its register and in the reports; above the register of an
+//! investment account, its value: what it is worth, what was put in and what it gained, the values written so far and
+//! a row to write today's, all from `cashcraft_engine::valuations`.
 
 use crate::gui::{App, amount_color, card, error_text, line_chart, money, pal, primary_button, small_caps};
 use cashcraft_engine::db::{self, AccountKind};
@@ -11,6 +11,9 @@ use egui::{self, RichText, Ui};
 
 /// The balance at the end of each month, or why it could not be read.
 pub type Balances = Result<Vec<(String, cashcraft_engine::db::Cents)>, String>;
+
+/// What a chart of balances was read for: the account, the day and how far back.
+pub type BalancesKey = (i64, chrono::NaiveDate, Span);
 
 /// What is typed in the row of a new value, and the values of the account shown, read again when the data changes.
 #[derive(Default)]
@@ -160,40 +163,140 @@ impl App {
     }
 }
 
+/// How far back the chart of a balance goes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Span {
+    HalfYear,
+    #[default]
+    Year,
+    TwoYears,
+    FiveYears,
+    /// Every month since the first transaction of the account.
+    All,
+}
+
+impl Span {
+    pub const ALL: [Span; 5] = [Span::HalfYear, Span::Year, Span::TwoYears, Span::FiveYears, Span::All];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Span::HalfYear => tr("6 months"),
+            Span::Year => tr("1 year"),
+            Span::TwoYears => tr("2 years"),
+            Span::FiveYears => tr("5 years"),
+            Span::All => tr("Since the first transaction"),
+        }
+    }
+
+    /// The months shown; none for all of them.
+    pub fn months(self) -> Option<u32> {
+        match self {
+            Span::HalfYear => Some(6),
+            Span::Year => Some(12),
+            Span::TwoYears => Some(24),
+            Span::FiveYears => Some(60),
+            Span::All => None,
+        }
+    }
+}
+
+/// The height the chart of the balances takes below a register, open or folded.
+pub fn balance_chart_height(open: bool) -> f32 {
+    if open { 300.0 } else { 54.0 }
+}
+
 impl App {
-    /// Above the register of any account: its balance at the end of each of the last twelve months, folded until opened.
+    /// The chooser of how far back the chart goes.
+    fn span_combo(&mut self, ui: &mut Ui, salt: &str) {
+        egui::ComboBox::from_id_salt(salt).selected_text(self.balance_span.label()).width(170.0).show_ui(ui, |ui| {
+            for s in Span::ALL {
+                ui.selectable_value(&mut self.balance_span, s, s.label());
+            }
+        });
+    }
+
+    /// The balance of an account at the end of each month of the span chosen, read again when the account, the span,
+    /// the day or the data change; a read that fails is said, with a way to try again.
+    fn balance_lines(&mut self, ui: &mut Ui, account_id: i64, height: f32) {
+        let key = (account_id, db::today(), self.balance_span);
+        if self.balances.as_ref().is_none_or(|(k, _)| *k != key) {
+            let read = self.db.balance_history(account_id, key.2.months(), key.1).map_err(|e| format!("{e:#}"));
+            self.balances = Some((key, read));
+        }
+        match self.balances.as_ref().map(|(_, r)| r) {
+            Some(Ok(data)) => line_chart(ui, data, height),
+            Some(Err(e)) => {
+                ui.label(RichText::new(trf("The balances cannot be read: {error}", &[("error", e)])).color(pal().red));
+                if ui.link(tr("Try again")).clicked() {
+                    self.balances = None;
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// Below the register of an account: its balance month by month, open until folded.
     pub(crate) fn balance_chart(&mut self, ui: &mut Ui, account_id: i64) {
+        ui.add_space(8.0);
         card(ui, |ui| {
             ui.set_width(ui.available_width());
             let open = self.balances_open;
-            let r = egui::CollapsingHeader::new(tr("Balance over time (12 months)"))
-                .id_salt(("balances", account_id))
-                .open(Some(open))
-                .show(ui, |ui| {
-                    let key = (account_id, db::today());
-                    if self.balances.as_ref().is_none_or(|(k, _)| *k != key) {
-                        let read = self.db.balance_history(account_id, 12, key.1).map_err(|e| format!("{e:#}"));
-                        self.balances = Some((key, read));
-                    }
-                    match self.balances.as_ref().map(|(_, r)| r) {
-                        Some(Ok(data)) => line_chart(ui, data, 180.0),
-                        Some(Err(e)) => {
-                            ui.label(
-                                RichText::new(trf("The balances cannot be read: {error}", &[("error", e)]))
-                                    .color(pal().red),
-                            );
-                            if ui.link(tr("Try again")).clicked() {
-                                self.balances = None;
-                            }
-                        }
-                        None => {}
-                    }
-                });
-            if r.header_response.clicked() {
-                self.balances_open = !open;
+            ui.horizontal(|ui| {
+                let hint = if open { tr("Fold the chart") } else { tr("Open the chart") };
+                let (_, icon) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::click());
+                egui::collapsing_header::paint_default_icon(ui, if open { 1.0 } else { 0.0 }, &icon);
+                let title = RichText::new(tr("Balance over time")).size(15.0).strong().color(pal().text);
+                let label = ui.add(egui::Label::new(title).sense(egui::Sense::click()));
+                if icon.on_hover_text(hint).clicked() || label.on_hover_text(hint).clicked() {
+                    self.balances_open = !open;
+                }
+                if open {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        self.span_combo(ui, "balance_span");
+                    });
+                }
+            });
+            if open {
+                ui.add_space(4.0);
+                self.balance_lines(ui, account_id, 200.0);
             }
         });
-        ui.add_space(8.0);
+    }
+
+    /// In the reports: the balance of the account chosen, month by month.
+    pub(crate) fn report_balance(&mut self, ui: &mut Ui) {
+        let accounts: Vec<(i64, String)> = self.accounts.iter().map(|a| (a.id, a.name.clone())).collect();
+        if self.report_account.is_none_or(|id| !accounts.iter().any(|(a, _)| *a == id)) {
+            self.report_account = accounts.first().map(|(id, _)| *id);
+        }
+        card(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(tr("Balance of an account over time")).size(15.0).strong().color(pal().text));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    self.span_combo(ui, "report_balance_span");
+                    let name = accounts
+                        .iter()
+                        .find(|(id, _)| Some(*id) == self.report_account)
+                        .map_or(String::new(), |(_, n)| n.clone());
+                    egui::ComboBox::from_id_salt("report_balance_account").selected_text(name).width(200.0).show_ui(
+                        ui,
+                        |ui| {
+                            for (id, n) in &accounts {
+                                ui.selectable_value(&mut self.report_account, Some(*id), n);
+                            }
+                        },
+                    );
+                });
+            });
+            ui.add_space(6.0);
+            match self.report_account {
+                Some(id) => self.balance_lines(ui, id, 200.0),
+                None => {
+                    ui.label(RichText::new(tr("There are no accounts yet.")).color(pal().muted));
+                }
+            }
+        });
     }
 }
 

@@ -227,7 +227,7 @@ mod tests {
         let today = db::today();
         let accounts = db.accounts(true).unwrap();
         let worth = db.net_worth_history(12, today).unwrap();
-        let each: Vec<_> = accounts.iter().map(|a| db.balance_history(a.id, 12, today).unwrap()).collect();
+        let each: Vec<_> = accounts.iter().map(|a| db.balance_history(a.id, Some(12), today).unwrap()).collect();
         for (i, (month, total)) in worth.iter().enumerate() {
             let sum: i64 = each.iter().map(|h| h[i].1).sum();
             assert_eq!(sum, *total, "{month}");
@@ -239,5 +239,15 @@ mod tests {
             each.iter().any(|h| h.first().map(|m| m.1) != h.last().map(|m| m.1)),
             "the balances change over the year"
         );
+        // Every month since the first: it opens with a posting, and its last twelve months are the ones above.
+        for (a, h) in accounts.iter().zip(&each) {
+            let all = db.balance_history(a.id, None, today).unwrap();
+            assert_ne!(all[0].1, 0, "{}: its first month has a posting", a.name);
+            if all.len() >= 12 {
+                assert_eq!(&all[all.len() - 12..], h.as_slice(), "{}", a.name);
+            } else {
+                assert_eq!(all.as_slice(), &h[12 - all.len()..], "{}", a.name);
+            }
+        }
     }
 }

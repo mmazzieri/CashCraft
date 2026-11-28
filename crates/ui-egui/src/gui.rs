@@ -831,11 +831,15 @@ pub struct App {
     pub dash: Option<Dash>,
     /// The value of the investment account in view.
     pub values: crate::investments::ValuesState,
-    /// The balance by month of the account in view and the day it was read on, read when its chart is open and again
-    /// when the data or the day changes.
-    pub balances: Option<((i64, NaiveDate), crate::investments::Balances)>,
-    /// The chart of the balances is open.
+    /// The balance by month of the account charted, read when its chart is shown and again when the account, the span,
+    /// the day or the data change.
+    pub balances: Option<(crate::investments::BalancesKey, crate::investments::Balances)>,
+    /// The chart below the register is open.
     pub balances_open: bool,
+    /// How far back the charts of a balance go.
+    pub balance_span: crate::investments::Span,
+    /// The account whose balance the reports chart.
+    pub report_account: Option<i64>,
     /// The projected balances and the day they start from, made again when the data or the day
     /// changes; the error when they could not be made.
     pub forecasts: Option<(NaiveDate, std::result::Result<Vec<cashcraft_engine::forecast::Forecast>, String>)>,
@@ -1016,7 +1020,9 @@ impl App {
             dash: None,
             values: Default::default(),
             balances: None,
-            balances_open: false,
+            balances_open: true,
+            balance_span: Default::default(),
+            report_account: None,
             forecasts: None,
             forecast_account: None,
             report: None,

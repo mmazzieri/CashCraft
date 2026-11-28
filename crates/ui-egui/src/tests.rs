@@ -1,5 +1,6 @@
 use crate::dialogs::{date_by_hand, follow_repetition};
 use crate::gui::{App, Dialog, LANGUAGES, SchedForm, View, short_eur};
+use crate::investments::Span;
 use crate::ledger::{EntryForm, tree};
 use crate::reconcile::Unlock;
 use cashcraft_engine::db::{AccountKind, Db, NewTx};
@@ -1496,24 +1497,35 @@ fn a_scheduled_transaction_is_changed_in_its_own_form() {
     });
 }
 
-/// The chart above a register is read only when opened, ends on the account's balance, says when it cannot be read and
-/// is read again after a change.
+/// The chart below a register is open from the start, ends on the account's balance, goes as far back as chosen,
+/// says when it cannot be read and is read again after a change or on a new day; the reports chart the account chosen.
 #[test]
 fn the_balance_of_an_account_is_charted_month_by_month() {
     with_lang(Lang::En, || {
         let db = Db::open_in_memory().unwrap();
         let bank = db.add_account("Bank", AccountKind::Bank, "EUR", 100_000, "").unwrap();
+        let cash = db.add_account("Cash", AccountKind::Cash, "EUR", 2_000, "").unwrap();
         let mut app = App::new(db, None);
         let ctx = egui::Context::default();
         let draw =
             |app: &mut App| ctx.run_ui(Default::default(), |ui| app.register(ui, Some(bank))).textures_delta.clear();
         draw(&mut app);
-        assert!(app.balances.is_none(), "folded, it reads nothing");
-        app.balances_open = true;
-        draw(&mut app);
-        let Some(((id, _), Ok(months))) = &app.balances else { panic!("not read") };
-        assert_eq!((*id, months.len()), (bank, 12));
+        let Some(((id, _, span), Ok(months))) = &app.balances else { panic!("not read") };
+        assert_eq!((*id, *span, months.len()), (bank, Span::Year, 12));
         assert_eq!(months.last().map(|m| m.1), Some(100_000));
+        // As far back as chosen; since the first transaction, the months it has.
+        app.balance_span = Span::TwoYears;
+        draw(&mut app);
+        assert!(matches!(&app.balances, Some((_, Ok(m))) if m.len() == 24));
+        app.balance_span = Span::All;
+        draw(&mut app);
+        assert!(matches!(&app.balances, Some((_, Ok(m))) if m.len() == 1 && m[0].1 == 100_000));
+        // Folded, it reads nothing.
+        app.balances_open = false;
+        app.balances = None;
+        draw(&mut app);
+        assert!(app.balances.is_none());
+        app.balances_open = true;
         app.db.conn.execute_batch("ALTER TABLE journal_postings RENAME TO gone").unwrap();
         app.reload();
         assert!(app.balances.is_none(), "a change reads it again");
@@ -1524,11 +1536,22 @@ fn the_balance_of_an_account_is_charted_month_by_month() {
         draw(&mut app);
         assert!(matches!(app.balances, Some((_, Ok(_)))));
         // Read on another day, it is read again.
-        if let Some(((_, day), _)) = app.balances.as_mut() {
+        if let Some(((_, day, _), data)) = app.balances.as_mut() {
             *day = day.pred_opt().unwrap();
+            *data = Ok(vec![]);
         }
-        app.balances.as_mut().unwrap().1 = Ok(vec![]);
         draw(&mut app);
-        assert!(matches!(&app.balances, Some((_, Ok(m))) if m.len() == 12));
+        assert!(matches!(&app.balances, Some((_, Ok(m))) if m.len() == 1));
+        // The reports chart the first account, then the one chosen.
+        app.balance_span = Span::Year;
+        app.view = View::Reports;
+        app.reload();
+        let report = |app: &mut App| ctx.run_ui(Default::default(), |ui| app.reports(ui)).textures_delta.clear();
+        report(&mut app);
+        assert_eq!(app.report_account, Some(bank));
+        app.report_account = Some(cash);
+        report(&mut app);
+        let Some(((id, _, _), Ok(months))) = &app.balances else { panic!("not read") };
+        assert_eq!((*id, months.last().map(|m| m.1)), (cash, Some(2_000)));
     });
 }

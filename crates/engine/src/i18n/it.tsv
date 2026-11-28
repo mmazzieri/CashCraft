@@ -1239,6 +1239,15 @@ there is no scheduled transaction {id}	non c'è il movimento pianificato {id}
 it was recorded meanwhile: close the form and open it again	nel frattempo è stato registrato: chiudere il modulo e riaprirlo
 {every}, once more, on {date}	{every}, ancora una volta, il {date}
 {every}, {n} more times, until {date}	{every}, ancora {n} volte, fino al {date}
-Balance over time (12 months)	Saldo nel tempo (12 mesi)
 The balances cannot be read: {error}	Non si possono leggere i saldi: {error}
 Current balance of {account}: {amount}	Saldo attuale di {account}: {amount}
+Balance over time	Saldo nel tempo
+Fold the chart	Chiudi il grafico
+Open the chart	Apri il grafico
+6 months	6 mesi
+1 year	1 anno
+2 years	2 anni
+5 years	5 anni
+Since the first transaction	Dal primo movimento
+Balance of an account over time	Saldo di un conto nel tempo
+There are no accounts yet.	Non ci sono ancora conti.

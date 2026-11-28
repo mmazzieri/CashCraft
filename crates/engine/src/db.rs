@@ -128,6 +128,9 @@ pub enum TxKind {
     Split,
 }
 
+/// The most months a balance history shows: fifty years.
+pub const MAX_HISTORY_MONTHS: u32 = 600;
+
 /// A posting on an account of the user. The opening balance is not one.
 #[derive(Clone, Debug, Serialize)]
 pub struct Transaction {
@@ -1398,14 +1401,47 @@ impl Db {
         Ok(out)
     }
 
-    /// The balance of an account at the end of each of the last `months` months, the last of them the month of `until`.
-    pub fn balance_history(&self, account_id: i64, months: u32, until: NaiveDate) -> Result<Vec<(String, Cents)>> {
-        let first = first_of_month(until);
-        let mut out = Vec::new();
-        for i in (0..months).rev() {
-            let m = first.checked_sub_months(Months::new(i)).unwrap_or(first);
-            let (_, to) = month_range(m);
-            out.push((m.format("%Y-%m").to_string(), self.balance_on(account_id, to)?));
+    /// The balance of an account at the end of each month, the last of them the month of `until`: the last `months`
+    /// months, or with `None` every month from the one of its first transaction (at most [`MAX_HISTORY_MONTHS`]).
+    /// The postings are summed by month in one read; the opening balance, dated before any day, is where it starts.
+    pub fn balance_history(
+        &self,
+        account_id: i64,
+        months: Option<u32>,
+        until: NaiveDate,
+    ) -> Result<Vec<(String, Cents)>> {
+        let mut st = self.conn.prepare(
+            "SELECT CASE WHEN e.opening_account_id IS NULL THEN substr(e.date,1,7) ELSE '' END, SUM(p.amount)
+             FROM journal_postings p JOIN entries e ON e.id=p.entry_id
+             JOIN ledger_accounts l ON l.id=p.ledger_account_id
+             WHERE l.money_account_id=?1 GROUP BY 1 ORDER BY 1",
+        )?;
+        let by_month: Vec<(String, Cents)> =
+            st.query_map([account_id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+        let last = first_of_month(until);
+        let months = match months {
+            Some(n) => n,
+            None => by_month
+                .iter()
+                .find(|(m, _)| !m.is_empty())
+                .and_then(|(m, _)| NaiveDate::parse_from_str(&format!("{m}-01"), "%Y-%m-%d").ok())
+                .map_or(1, |f| {
+                    let span = (last.year() - f.year()) * 12 + last.month() as i32 - f.month() as i32 + 1;
+                    span.max(1) as u32
+                }),
+        }
+        .clamp(1, MAX_HISTORY_MONTHS);
+        let first = last.checked_sub_months(Months::new(months - 1)).unwrap_or(last);
+        let start = first.format("%Y-%m").to_string();
+        // What came before the first month shown is where it starts.
+        let mut balance: Cents = by_month.iter().filter(|(m, _)| *m < start).fold(0, |b, (_, v)| b.saturating_add(*v));
+        let mut out = Vec::with_capacity(months as usize);
+        for i in 0..months {
+            let m = first.checked_add_months(Months::new(i)).unwrap_or(last).format("%Y-%m").to_string();
+            if let Some((_, v)) = by_month.iter().find(|(k, _)| *k == m) {
+                balance = balance.saturating_add(*v);
+            }
+            out.push((m, balance));
         }
         Ok(out)
     }

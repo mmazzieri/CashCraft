@@ -760,6 +760,7 @@ pub enum ReportCmd {
     Account {
         /// Account: numeric id or name
         account: String,
+        /// How many months; 0: every month since the first transaction
         #[arg(long, default_value_t = 12)]
         months: u32,
     },
