@@ -235,6 +235,9 @@ mod tests {
         for (a, h) in accounts.iter().zip(&each) {
             assert_eq!(h.last().map(|m| m.1), Some(a.balance), "{}", a.name);
         }
-        assert!(each.iter().any(|h| h.first() != h.last()), "the balances change over the year");
+        assert!(
+            each.iter().any(|h| h.first().map(|m| m.1) != h.last().map(|m| m.1)),
+            "the balances change over the year"
+        );
     }
 }

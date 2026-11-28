@@ -831,8 +831,9 @@ pub struct App {
     pub dash: Option<Dash>,
     /// The value of the investment account in view.
     pub values: crate::investments::ValuesState,
-    /// The balance by month of the account in view, read when its chart is open and again when the data changes.
-    pub balances: Option<(i64, crate::investments::Balances)>,
+    /// The balance by month of the account in view and the day it was read on, read when its chart is open and again
+    /// when the data or the day changes.
+    pub balances: Option<((i64, NaiveDate), crate::investments::Balances)>,
     /// The chart of the balances is open.
     pub balances_open: bool,
     /// The projected balances and the day they start from, made again when the data or the day

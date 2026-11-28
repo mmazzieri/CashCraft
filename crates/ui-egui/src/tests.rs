@@ -1511,7 +1511,7 @@ fn the_balance_of_an_account_is_charted_month_by_month() {
         assert!(app.balances.is_none(), "folded, it reads nothing");
         app.balances_open = true;
         draw(&mut app);
-        let Some((id, Ok(months))) = &app.balances else { panic!("not read") };
+        let Some(((id, _), Ok(months))) = &app.balances else { panic!("not read") };
         assert_eq!((*id, months.len()), (bank, 12));
         assert_eq!(months.last().map(|m| m.1), Some(100_000));
         app.db.conn.execute_batch("ALTER TABLE journal_postings RENAME TO gone").unwrap();
@@ -1523,5 +1523,12 @@ fn the_balance_of_an_account_is_charted_month_by_month() {
         app.reload();
         draw(&mut app);
         assert!(matches!(app.balances, Some((_, Ok(_)))));
+        // Read on another day, it is read again.
+        if let Some(((_, day), _)) = app.balances.as_mut() {
+            *day = day.pred_opt().unwrap();
+        }
+        app.balances.as_mut().unwrap().1 = Ok(vec![]);
+        draw(&mut app);
+        assert!(matches!(&app.balances, Some((_, Ok(m))) if m.len() == 12));
     });
 }

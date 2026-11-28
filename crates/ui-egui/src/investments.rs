@@ -170,9 +170,10 @@ impl App {
                 .id_salt(("balances", account_id))
                 .open(Some(open))
                 .show(ui, |ui| {
-                    if self.balances.as_ref().is_none_or(|(id, _)| *id != account_id) {
-                        let read = self.db.balance_history(account_id, 12, db::today()).map_err(|e| format!("{e:#}"));
-                        self.balances = Some((account_id, read));
+                    let key = (account_id, db::today());
+                    if self.balances.as_ref().is_none_or(|(k, _)| *k != key) {
+                        let read = self.db.balance_history(account_id, 12, key.1).map_err(|e| format!("{e:#}"));
+                        self.balances = Some((key, read));
                     }
                     match self.balances.as_ref().map(|(_, r)| r) {
                         Some(Ok(data)) => line_chart(ui, data, 180.0),
