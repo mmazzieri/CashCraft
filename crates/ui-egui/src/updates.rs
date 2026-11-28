@@ -27,6 +27,7 @@ use cashcraft_update::{MOST_ASKS, Problem, Project, Settings};
 use egui::{Frame, Margin, RichText, Stroke, Ui};
 
 use crate::gui::{App, pal, primary_button};
+use crate::software;
 
 /// CashCraft, as its updater sees it.
 pub const PROJECT: Project = Project {
@@ -285,7 +286,7 @@ impl App {
             self.toast = Some((said, ui.input(|i| i.time) + 8.0));
         }
         if u.checking() {
-            ctx.request_repaint_after(std::time::Duration::from_millis(250));
+            software::repaint_after(&ctx, std::time::Duration::from_millis(250));
         }
         if !u.asking {
             return;
@@ -342,7 +343,7 @@ impl App {
                 trf("CashCraft {version} is available", &[("version", &newer.version)])
             };
             if u.downloading.is_some() {
-                ui.spinner();
+                software::spinner(ui);
             }
             ui.hyperlink_to(RichText::new(text).size(11.5), &newer.page);
             return true;

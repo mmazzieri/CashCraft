@@ -4,6 +4,7 @@
 use crate::datafile::{self, DataFile, Start};
 use crate::ledger::{EntryForm, LedgerAccountForm, LedgerData};
 use crate::rules::{RuleForm, RunForm};
+use crate::software;
 use anyhow::Result;
 use cashcraft_engine::cards::{CardStatement, PaymentProposal};
 use cashcraft_engine::db::{self, Account, AccountKind, Category, Cents, Db, Scheduled, Transaction, TxFilter, TxKind};
@@ -899,6 +900,9 @@ pub fn run(home: Home, (path, must_exist): (PathBuf, bool), asked: Use, screensh
         "CashCraft",
         options,
         Box::new(move |cc| {
+            if let Some(rs) = &cc.wgpu_render_state {
+                software::set_software(drawn_by_processor(&rs.adapter.get_info()));
+            }
             setup_style(&cc.egui_ctx);
             let mut start = Start::new(home, path, must_exist, asked);
             match opened {
@@ -916,6 +920,26 @@ pub fn run(home: Home, (path, must_exist): (PathBuf, bool), asked: Use, screensh
     .map_err(|e| anyhow::anyhow!(trf("the window cannot be opened: {error}", &[("error", &e)])))
 }
 
+/// Says which adapter draws the window, and whether it is the processor.
+fn drawn_by_processor(info: &eframe::wgpu::AdapterInfo) -> bool {
+    let (name, backend, kind) = (&info.name, format!("{:?}", info.backend), format!("{:?}", info.device_type));
+    eprintln!(
+        "{}",
+        trf(
+            "The window is drawn by {name} ({backend}, {kind})",
+            &[("name", name), ("backend", &backend), ("kind", &kind)]
+        )
+    );
+    let software = info.device_type == eframe::wgpu::DeviceType::Cpu;
+    if software {
+        eprintln!(
+            "{}",
+            tr("Warning: the window is drawn by the processor, without a graphics card: it is drawn less often")
+        );
+    }
+    software
+}
+
 fn setup_style(ctx: &egui::Context) {
     for (theme, p) in [(egui::Theme::Light, &LIGHT), (egui::Theme::Dark, &DARK)] {
         ctx.set_visuals_of(theme, visuals(theme, p));
@@ -924,6 +948,7 @@ fn setup_style(ctx: &egui::Context) {
         style.spacing.item_spacing = Vec2::new(8.0, 6.0);
         style.spacing.button_padding = Vec2::new(10.0, 4.0);
         style.spacing.interact_size.y = 26.0;
+        style.animation_time = software::animation_time(software::is_software(), style.animation_time);
         use egui::TextStyle::*;
         style.text_styles.insert(Body, FontId::proportional(14.0));
         style.text_styles.insert(Button, FontId::proportional(14.0));
@@ -1419,7 +1444,8 @@ impl eframe::App for App {
 
         // Modifiche fatte da CLI o MCP mentre la finestra è aperta.
         let now = ui.input(|i| i.time);
-        if now - self.last_check > 1.0 {
+        let check_every = software::check_every(software::is_software());
+        if now - self.last_check > check_every.as_secs_f64() {
             self.last_check = now;
             let v = self.db.data_version();
             if v != self.data_version {
@@ -1427,7 +1453,7 @@ impl eframe::App for App {
                 self.reload();
             }
         }
-        ctx.request_repaint_after(std::time::Duration::from_millis(1000));
+        ctx.request_repaint_after(check_every);
 
         // CSV trascinati sulla finestra.
         let dropped: Vec<PathBuf> = ui.input(|i| {
@@ -1895,7 +1921,7 @@ impl App {
             self.toast = None;
             return;
         }
-        ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        software::repaint_after(ctx, std::time::Duration::from_millis(250));
         egui::Area::new(egui::Id::unique("toast")).anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -40.0)).show(
             ctx,
             |ui| {

@@ -10,6 +10,7 @@ mod investments;
 mod ledger;
 mod reconcile;
 mod rules;
+mod software;
 pub mod updates;
 mod views;
 
