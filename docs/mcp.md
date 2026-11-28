@@ -96,7 +96,10 @@ and stays. `preview_csv` gives each row `ruled`: the category, payee and tags it
 are rules that cannot be read and were skipped: tell the user. `get_transaction` has the rules that set something of it and what the bank
 wrote, or what was typed before a rule; `tags` of `add_transaction` and `update_transaction` is text with commas, or a list; `list_transactions` takes `tag`.
 `add_transaction` and `add_transfer` with `every` or `unit` also repeat: the movement of `date` is recorded and the next ones are
-scheduled from one period later, in one change (a `date` still to come is only scheduled); the result has `scheduled` and `next_date`.
+scheduled from one period later, in one change (a `date` still to come is only scheduled); the result has `scheduled` and `next_date`,
+both null when the movement written was the only one. `until` (the last day it may fall on) or `times` (how many in all, the first
+included), never both, end the repetition; `add_scheduled` takes them too, counted from `next_date`, and `list_scheduled` returns
+`until`. An item whose occurrences are all recorded is removed, and the projected balance stops at its last date.
 
 ## Allowed folders
 

@@ -25,6 +25,7 @@ fn monthly(account: i64, to: Option<i64>, date: &str, amount: Cents) -> NewSched
         next_date: day(date),
         every: 1,
         unit: "month".into(),
+        until: None,
     }
 }
 
@@ -42,7 +43,7 @@ fn a_repeating_transfer_is_written_once_and_the_next_ones_start_a_period_later()
     let done =
         db.add_repeating(&monthly(bank, Some(fund), "2026-01-31", 10_000), &[], false, day("2026-01-31")).unwrap();
     assert_eq!(done.ids.len(), 2);
-    assert_eq!(done.next_date, day("2026-02-28"));
+    assert_eq!(done.next_date, Some(day("2026-02-28")));
     assert_eq!(balance(&db, fund), 10_000);
     // Posting what is due up to the next date adds only that one.
     db.post_scheduled(day("2026-02-28")).unwrap();
@@ -69,7 +70,7 @@ fn a_day_still_to_come_is_only_scheduled() {
     let done =
         db.add_repeating(&monthly(bank, Some(fund), "2026-05-01", 10_000), &[], false, day("2026-04-20")).unwrap();
     assert!(done.ids.is_empty());
-    assert_eq!(done.next_date, day("2026-05-01"));
+    assert_eq!(done.next_date, Some(day("2026-05-01")));
     assert_eq!(count(&db, fund), 0);
 }
 
@@ -96,4 +97,38 @@ fn a_repetition_still_to_come_refuses_what_it_could_not_keep() {
     let tags = ["home".to_string()];
     assert!(db.add_repeating(&monthly(bank, None, "2026-05-01", -2_500), &tags, false, today).is_err());
     assert!(db.scheduled().unwrap().is_empty());
+}
+
+#[test]
+fn a_repetition_with_an_end_stops_there_and_then_goes_away() {
+    let (db, bank, _) = books();
+    let last = crate::db::last_of(day("2026-01-10"), 1, "month", 3).unwrap();
+    let done = db
+        .add_repeating(
+            &NewScheduled { until: Some(last), ..monthly(bank, None, "2026-01-10", -1_000) },
+            &[],
+            false,
+            day("2026-01-10"),
+        )
+        .unwrap();
+    assert_eq!(done.ids.len(), 1);
+    // Posting far ahead writes only the two left, then nothing is scheduled any more.
+    assert_eq!(db.post_scheduled(day("2027-01-01")).unwrap().posted, 2);
+    assert_eq!(count(&db, bank), 3);
+    assert!(db.scheduled().unwrap().is_empty());
+    assert_sound(&db, "ended");
+}
+
+#[test]
+fn a_repetition_of_one_time_writes_the_movement_and_schedules_nothing() {
+    let (db, bank, fund) = books();
+    let first = day("2026-03-01");
+    let s = NewScheduled { until: Some(first), ..monthly(bank, Some(fund), "2026-03-01", 5_000) };
+    let done = db.add_repeating(&s, &[], false, first).unwrap();
+    assert_eq!((done.ids.len(), done.scheduled, done.next_date), (2, None, None));
+    assert!(db.scheduled().unwrap().is_empty());
+    // An end before the first day is refused, with nothing written.
+    let early = NewScheduled { until: Some(day("2026-02-01")), ..s };
+    assert!(db.add_repeating(&early, &[], false, first).is_err());
+    assert_eq!(count(&db, fund), 1);
 }

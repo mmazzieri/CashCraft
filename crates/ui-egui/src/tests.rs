@@ -1308,6 +1308,7 @@ fn the_account_form_keeps_the_minimum_and_the_projection_warns_about_it() {
         next_date: cashcraft_engine::db::today(),
         every: 1,
         unit: "month".into(),
+        until: None,
     };
     db.add_scheduled(&sched).unwrap();
     let mut app = App::new(db, None);
@@ -1408,5 +1409,18 @@ fn the_new_movement_form_does_transfers_and_repetitions() {
         f.to = None;
         assert!(app.save_tx(&f).is_err());
         assert_eq!(balance(&app, fund), 20_000);
+        // Once only: the movement is written and nothing is scheduled; three times: it ends on the third.
+        let mut h = open(&mut app);
+        (h.amount, h.payee, h.repeat) = ("1".into(), "Once".into(), true);
+        h.end = crate::gui::RepeatEnd { kind: crate::gui::EndKind::After, times: "1".into(), ..Default::default() };
+        app.dialog = Some(Dialog::Tx(h.clone()));
+        ctx.run_ui(Default::default(), |ui| app.dialogs(&ui.ctx().clone())).textures_delta.clear();
+        app.save_tx(&h).unwrap();
+        assert_eq!(app.db.scheduled().unwrap().len(), 2);
+        h.end.times = "3".into();
+        app.save_tx(&h).unwrap();
+        let last = cashcraft_engine::db::last_of(today, 1, "month", 3).unwrap();
+        assert!(app.db.scheduled().unwrap().iter().any(|s| s.until == Some(last)));
+        assert_eq!(balance(&app, bank), 100_000 - 20_000 - 1_200 - 200);
     });
 }

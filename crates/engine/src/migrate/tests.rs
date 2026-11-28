@@ -534,7 +534,7 @@ fn a_file_without_transactions_and_an_empty_file_open() {
 }
 
 #[test]
-fn files_of_formats_2_to_10_open() {
+fn files_of_formats_2_to_11_open() {
     ledger_file_opens(2, include_str!("v2.sql"));
     ledger_file_opens(3, include_str!("v3.sql"));
     ledger_file_opens(4, include_str!("v4.sql"));
@@ -544,6 +544,7 @@ fn files_of_formats_2_to_10_open() {
     ledger_file_opens(8, include_str!("v8.sql"));
     ledger_file_opens(9, include_str!("v9.sql"));
     ledger_file_opens(10, include_str!("v10.sql"));
+    ledger_file_opens(11, include_str!("v11.sql"));
 }
 
 /// What is new is added, after a copy; everything else stays as it was.
@@ -553,7 +554,7 @@ fn ledger_file_opens(version: i64, schema: &str) {
     let table = match version {
         7 => "ledger_postings",
         8 => "book_postings",
-        9 | 10 => "journal_postings",
+        9..=11 => "journal_postings",
         _ => "postings",
     };
     let run = |sql: &str| old.execute_batch(&sql.replace("postings", table)).unwrap();
@@ -1023,6 +1024,7 @@ fn a_migrated_file_is_like_a_new_one() {
         (8, include_str!("v8.sql")),
         (9, include_str!("v9.sql")),
         (10, include_str!("v10.sql")),
+        (11, include_str!("v11.sql")),
     ] {
         let dir = Dir::new(&format!("like-new-{version}"));
         let old = Connection::open(dir.file()).unwrap();
@@ -1176,4 +1178,39 @@ fn a_file_of_format_10_takes_values_of_investments() {
     db.record_valuation(1, day, 1_250).unwrap();
     assert_eq!(db.performance(1).unwrap().gain, 250);
     assert_sound(&db, "valued");
+}
+
+/// A scheduled item of format 11 keeps repeating for ever, after a copy; a new one can end.
+#[test]
+fn a_file_of_format_11_takes_the_end_of_a_repetition() {
+    let dir = Dir::new("format-11-end");
+    let old = Connection::open(dir.file()).unwrap();
+    old.execute_batch(include_str!("v11.sql")).unwrap();
+    old.execute_batch(
+        "INSERT INTO accounts(id,name,kind) VALUES (1,'Bank','bank');
+         INSERT INTO scheduled_items(id,account_id,amount,payee,next_date) VALUES (1,1,-500,'Rent','2026-01-01');",
+    )
+    .unwrap();
+    old.pragma_update(None, "user_version", 11).unwrap();
+    let before = dump(&old);
+    let (db, _) = Db::open(&dir.file()).unwrap();
+    assert_eq!(dump(&Connection::open(dir.0.join("books.v11-backup.db")).unwrap()), before);
+    let kept = db.scheduled().unwrap();
+    assert_eq!((kept.len(), kept[0].until), (1, None));
+    let day = crate::money::parse_date("2026-06-30").unwrap();
+    db.add_scheduled(&crate::db::NewScheduled {
+        account_id: 1,
+        to_account_id: None,
+        amount: -100,
+        payee: "Last".into(),
+        memo: String::new(),
+        category_id: None,
+        next_date: day,
+        every: 1,
+        unit: "month".into(),
+        until: Some(day),
+    })
+    .unwrap();
+    assert!(db.scheduled().unwrap().iter().any(|s| s.until == Some(day)));
+    assert_sound(&db, "opened");
 }

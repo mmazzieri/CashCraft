@@ -1345,7 +1345,11 @@ impl App {
                         ui.label(RichText::new(cat).color(pal().muted));
                         let amt = if s.to_account_id.is_some() { -s.amount.abs() } else { s.amount };
                         ui.label(money(amt));
-                        ui.label(db::unit_label(&s.unit, s.every));
+                        let every = db::unit_label(&s.unit, s.every);
+                        ui.label(match s.until {
+                            Some(last) => trf("{every}, until {date}", &[("every", &every), ("date", &fmt_date(last))]),
+                            None => every,
+                        });
                         if ui.small_button("🗑").clicked() {
                             del = Some(s.id);
                         }

@@ -255,16 +255,30 @@ fn transaction_json(db: &Db, id: i64) -> Result<Value> {
 const REPEAT_EVERY: &str = "To repeat it: every how many units (default 1 when unit is given).";
 const REPEAT_UNIT: &str = "To repeat it: day, week, month, year (default month when every is given).";
 
+const REPEAT_UNTIL: &str = "To end the repetition: the last day it may fall on (none: it repeats for ever).";
+const REPEAT_TIMES: &str = "To end the repetition: how many times in all, the first included (instead of until).";
+
 /// The repetition asked for a new movement, if any.
 fn repetition(a: &Value) -> Result<Option<(i64, String)>> {
     let every = opt_i64_strict(a, "every")?;
     let unit = opt_str(a, "unit").filter(|u| !u.trim().is_empty());
-    if every.is_none() && unit.is_none() {
+    let ended = !a.get("until").is_none_or(Value::is_null) || !a.get("times").is_none_or(Value::is_null);
+    if every.is_none() && unit.is_none() && !ended {
         return Ok(None);
     }
     let unit = unit.unwrap_or_else(|| "month".into());
     db::normalize_unit(&unit)?;
     Ok(Some((every.unwrap_or(1), unit)))
+}
+
+/// The last date of a repetition that starts on `first`: `until`, or the day of the last of `times`.
+fn repetition_end(a: &Value, first: NaiveDate, every: i64, unit: &str) -> Result<Option<NaiveDate>> {
+    match (opt_date(a, "until")?, opt_i64_strict(a, "times")?) {
+        (Some(_), Some(_)) => bail!(tr("give until or times, not both")),
+        (Some(d), None) => Ok(Some(d)),
+        (None, Some(n)) => Ok(Some(db::last_of(first, every, unit, n)?)),
+        (None, None) => Ok(None),
+    }
 }
 
 const UNRECONCILING: [&str; 10] = [
@@ -350,7 +364,8 @@ fn definitions() -> Vec<ToolDef> {
             schema: obj(
                 json!({"account": k(ACCOUNT), "amount": k(AMOUNT), "payee": s("Payee or description."), "date": s(DATE),
                 "category": k(CATEGORY), "memo": s("Notes."), "tags": list(TAGS), "cleared": b("Already checked against the bank statement."),
-                "every": n(REPEAT_EVERY), "unit": s(REPEAT_UNIT)}),
+                "every": n(REPEAT_EVERY), "unit": s(REPEAT_UNIT),
+                "until": s(REPEAT_UNTIL), "times": n(REPEAT_TIMES)}),
                 &["account", "amount", "payee"],
             ),
         },
@@ -383,7 +398,8 @@ fn definitions() -> Vec<ToolDef> {
             description: "Records a transfer between two accounts. With every or unit it also repeats: the transfer of date is recorded and the next ones are scheduled from one period later, in one change (a date still to come is only scheduled).",
             schema: obj(
                 json!({"from": k("Account to transfer from."), "to": k("Account to transfer to."), "amount": k("Positive amount in euros."),
-                "date": s(DATE), "memo": s("Notes."), "every": n(REPEAT_EVERY), "unit": s(REPEAT_UNIT)}),
+                "date": s(DATE), "memo": s("Notes."), "every": n(REPEAT_EVERY), "unit": s(REPEAT_UNIT),
+                "until": s(REPEAT_UNTIL), "times": n(REPEAT_TIMES)}),
                 &["from", "to", "amount"],
             ),
         },
@@ -734,6 +750,8 @@ fn definitions() -> Vec<ToolDef> {
                 json!({"from_transaction": n("Id of a transaction to start from (not one with several categories)."),
                 "account": k(ACCOUNT), "amount": k(AMOUNT), "payee": s("Payee."), "next_date": s("Next due date."),
                 "every": n("Every how many units (default 1)."), "unit": s("day, week, month, year (default month)."),
+                "until": s("The last day it may fall on (none: it repeats for ever)."),
+                "times": n("How many times in all from next_date, instead of until."),
                 "category": k(CATEGORY), "memo": s("Notes."), "to_account": k("Account to transfer to, for a transfer.")}),
                 &[],
             ),
@@ -1547,6 +1565,7 @@ fn call_op(db: &Db, name: &str, a: &Value, roots: Option<&Roots>) -> Result<Valu
                     memo: tx.memo.clone(),
                     category_id: tx.category_id,
                     next_date: tx.date,
+                    until: repetition_end(a, tx.date, every, &unit)?,
                     every,
                     unit,
                 };
@@ -1627,6 +1646,7 @@ fn call_op(db: &Db, name: &str, a: &Value, roots: Option<&Roots>) -> Result<Valu
                     memo,
                     category_id: None,
                     next_date: date,
+                    until: repetition_end(a, date, every, &unit)?,
                     every,
                     unit,
                 };
@@ -2175,6 +2195,7 @@ fn call_op(db: &Db, name: &str, a: &Value, roots: Option<&Roots>) -> Result<Valu
                 memo,
                 category_id,
                 next_date,
+                until: repetition_end(a, next_date, every, &unit)?,
                 every,
                 unit,
             })?;
@@ -2937,5 +2958,20 @@ mod tests {
             .is_err()
         );
         assert_eq!(db.scheduled().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_repetition_ends_on_a_date_or_after_a_number_of_times_never_both() {
+        let db = one_account();
+        let today = db::today();
+        let a = json!({"account": "A", "amount": -5, "payee": "Course", "date": db::d2s(today), "times": 3});
+        call(&db, "add_transaction", &a, None).unwrap();
+        let s = db.scheduled().unwrap();
+        assert_eq!(s[0].until, Some(db::last_of(today, 1, "month", 3).unwrap()));
+        let listed = call(&db, "list_scheduled", &json!({}), None).unwrap();
+        assert!(listed["scheduled"][0]["until"].is_string(), "{listed}");
+        let both = json!({"account": "A", "amount": -5, "payee": "x", "times": 2, "until": "2030-01-01"});
+        assert!(call(&db, "add_transaction", &both, None).is_err());
+        assert_eq!(db.scheduled().unwrap().len(), 1);
     }
 }

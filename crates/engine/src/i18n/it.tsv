@@ -35,6 +35,7 @@ Account updated	Conto aggiornato
 Accounts	Conti
 Add	Aggiungi
 Add an account under "{name}"	Aggiungi un conto sotto "{name}"
+after	dopo
 All	Tutto
 All accounts	Tutti i conti
 All categories	Tutte le categorie
@@ -138,6 +139,7 @@ Edit transaction	Modifica movimento
 Education	Istruzione
 Electricity	Energia Elettrica
 Encoding {encoding} · separator «{separator}» · decimals with «{decimal}» · header {header}	Codifica {encoding} · separatore «{separator}» · decimali con «{decimal}» · intestazione {header}
+Ends	Fine
 Entry	Registrazione
 Entry deleted	Registrazione eliminata
 Entry posted	Registrazione salvata
@@ -157,6 +159,7 @@ Gas Station	Distributore Carburante
 Gas and water	Gas e acqua
 Gifts	Regali
 Gino's Pizzeria	Pizzeria Da Gino
+give until or times, not both	indicare until o times, non entrambi
 Go to the account	Vai al conto
 Groceries	Alimentari
 Health	Salute
@@ -194,17 +197,25 @@ Language	Lingua
 Last value written: {date}.	Ultimo valore scritto: {date}.
 Light	Chiaro
 Dark	Scuro
+never	mai
 no value of "{account}" on {date}	nessun valore di "{account}" al {date}
 No value written yet: the balance is the money put in.	Nessun valore scritto: il saldo è il denaro versato.
 Nothing is recorded now: it is scheduled from {date}.	Ora non viene registrato niente: è pianificato dal {date}.
+on	il giorno
 Put in	Versato
 put in {invested}, gain {gain}	versati {invested}, guadagno {gain}
+Recorded on {date}; it is the only one, nothing is scheduled.	Registrato il {date}; è l'unico, non viene pianificato niente.
 Recorded on {date}; the next ones are scheduled from {next}.	Registrato il {date}; i successivi sono pianificati dal {next}.
 Recorded, and scheduled from {date}	Registrato, e pianificato dal {date}
+Recorded; it was the last one, nothing is scheduled	Registrato; era l'ultimo, non viene pianificato niente
 Repeat	Ripeti
 Scheduled from {date}	Pianificato dal {date}
 The balance becomes this value; the difference is a change in value, neither income nor spending	Il saldo diventa questo valore; la differenza è una variazione di valore, né entrata né spesa
 The day of the value, as the bank or the platform shows it	Il giorno del valore, come lo mostra la banca o la piattaforma
+the last date comes before the first one	la data di fine viene prima della prima scadenza
+the last date is not valid	la data di fine non è valida
+The last one is on {date}.	L'ultimo è il {date}.
+the number of times goes from 1 to {max}	il numero di volte va da 1 a {max}
 the value of an account cannot be below zero	il valore di un conto non può essere sotto zero
 The value of the account cannot be read: {error}	Il valore del conto non si può leggere: {error}
 Theme	Tema
@@ -364,6 +375,7 @@ this is the value of an investment account on a day: write the new value, or del
 This month	Questo mese
 This year	Quest'anno
 Through a private copy (synced folders, network drives)	Tramite una copia privata (cartelle sincronizzate, unità di rete)
+times	volte
 To	A
 to be saved	da salvare
 Total	Totale
@@ -562,6 +574,7 @@ yyyy-mm-dd	gg/mm/aaaa
 {amount} left	restano {amount}
 {amount} over	{amount} oltre
 {amount} over budget	sforato di {amount}
+{every}, until {date}	{every}, fino al {date}
 {n} already present (skipped)	{n} già presenti (saltati)
 {n} categorized automatically by the rules	{n} categorizzati automaticamente dalle regole
 {n} line of its entry	{n} riga della sua registrazione

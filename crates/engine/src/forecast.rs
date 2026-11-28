@@ -202,9 +202,11 @@ impl Db {
                 _ => continue,
             };
             let mut date = s.next_date;
+            // Nothing after its last date, nor after the horizon.
+            let last = s.until.map_or(until, |u| u.min(until));
             // The past due dates not recorded yet, counted today as one sum.
             let (mut late, mut late_sum): (u32, Cents) = (0, 0);
-            while date < today {
+            while date < today && date <= last {
                 late = late.checked_add(1).filter(|n| *n <= MAX_OVERDUE).ok_or_else(|| {
                     anyhow!(trf(
                         "\"{payee}\" has too many past due dates: record or delete what is overdue",
@@ -230,7 +232,7 @@ impl Db {
                 items.push(item);
             }
             // Then every due date ahead: at most one a day, so the horizon bounds them.
-            while date >= today && date <= until {
+            while date >= today && date <= last {
                 items.push(Item {
                     date,
                     payee: s.payee.clone(),

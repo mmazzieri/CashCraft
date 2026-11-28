@@ -11,10 +11,10 @@ use serde::Serialize;
 pub struct Repeated {
     /// The movement written now: one id, or the two sides of a transfer; none when its day is still to come.
     pub ids: Vec<i64>,
-    /// The scheduled movement.
-    pub scheduled: i64,
+    /// The scheduled movement; none when the movement written now was the last one.
+    pub scheduled: Option<i64>,
     /// Its next due date: one period after the movement written, or the movement's own day when it is to come.
-    pub next_date: NaiveDate,
+    pub next_date: Option<NaiveDate>,
 }
 
 impl Db {
@@ -29,6 +29,9 @@ impl Db {
         today: NaiveDate,
     ) -> Result<Repeated> {
         let unit = normalize_unit(&s.unit)?;
+        if s.until.is_some_and(|u| u < s.next_date) {
+            bail!(crate::i18n::tr("the last date comes before the first one"));
+        }
         self.atomically(|| {
             let mut ids = Vec::new();
             let mut next_date = s.next_date;
@@ -64,8 +67,12 @@ impl Db {
                 }
                 next_date = advance(s.next_date, s.every, unit);
             }
-            let scheduled = self.add_scheduled(&NewScheduled { next_date, ..s.clone() })?;
-            Ok(Repeated { ids, scheduled, next_date })
+            // A repetition whose last date has passed with the movement written now leaves nothing to schedule.
+            let scheduled = match s.until {
+                Some(last) if next_date > last => None,
+                _ => Some(self.add_scheduled(&NewScheduled { next_date, ..s.clone() })?),
+            };
+            Ok(Repeated { ids, scheduled, next_date: scheduled.map(|_| next_date) })
         })
     }
 }

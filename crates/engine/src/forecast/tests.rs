@@ -24,6 +24,7 @@ fn every_month(db: &Db, account_id: i64, to: Option<i64>, amount: Cents, payee: 
         next_date: day(next),
         every: 1,
         unit: "month".into(),
+        until: None,
     })
     .unwrap()
 }
@@ -90,6 +91,7 @@ fn a_long_overdue_daily_schedule_is_counted_whole() {
         next_date: day("2023-01-01"),
         every: 1,
         unit: "day".into(),
+        until: None,
     })
     .unwrap();
     let today = day("2026-01-01");
@@ -206,4 +208,27 @@ fn clearing_the_accounts_forgets_their_minimums() {
     assert_eq!(db.minimum_balance(again), None);
     assert_eq!(db.meta(&format!("minimum_balance:{bank}")), None);
     assert_sound(&db, "cleared");
+}
+
+#[test]
+fn the_projection_stops_at_the_last_date_of_a_repetition() {
+    let db = Db::open_in_memory().unwrap();
+    let bank = db.add_account("Bank", AccountKind::Bank, "EUR", 100_000, "").unwrap();
+    db.add_scheduled(&NewScheduled {
+        account_id: bank,
+        to_account_id: None,
+        amount: -10_000,
+        payee: "Loan".into(),
+        memo: String::new(),
+        category_id: None,
+        next_date: day("2026-01-01"),
+        every: 1,
+        unit: "month".into(),
+        until: Some(day("2026-02-15")),
+    })
+    .unwrap();
+    // Due on 1 January, past, and on 1 February; never on 1 March.
+    let f = db.forecast(bank, day("2026-01-15"), 90).unwrap();
+    let total: Cents = f.items.iter().map(|i| i.amount).sum();
+    assert_eq!(total, -20_000);
 }
