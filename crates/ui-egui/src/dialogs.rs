@@ -282,7 +282,17 @@ impl App {
                     });
                 }
                 Dialog::Scheduled(f) => {
-                    ui.heading(tr("New scheduled transaction"));
+                    ui.heading(if f.editing.is_some() {
+                        tr("Change the scheduled transaction")
+                    } else {
+                        tr("New scheduled transaction")
+                    });
+                    if f.editing.is_some() {
+                        ui.label(
+                            RichText::new(tr("The change applies from the next due date on: what was recorded stays as it is."))
+                                .color(pal().muted),
+                        );
+                    }
                     if let Some((d, _)) = f.from {
                         ui.label(
                             RichText::new(trf(
@@ -324,7 +334,7 @@ impl App {
                             category_combo(ui, "schcat", &cats, &mut f.category, tr("None"));
                         });
                     }
-                    form_row(ui, tr("First due date"), |ui| {
+                    form_row(ui, if f.editing.is_some() { tr("Next due date") } else { tr("First due date") }, |ui| {
                         if ui.add(egui::TextEdit::singleline(&mut f.date).desired_width(120.0)).changed() {
                             date_by_hand(f);
                         }
@@ -352,46 +362,7 @@ impl App {
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         if primary_button(ui, tr("Save")).clicked() {
-                            let r = (|| -> Result<String> {
-                                let acc = f.account.ok_or_else(|| anyhow::anyhow!(tr("choose the account")))?;
-                                let d =
-                                    parse_date(&f.date).ok_or_else(|| anyhow::anyhow!(tr("the date is not valid")))?;
-                                let a = parse_amount(&f.amount)?.abs();
-                                let to = if f.transfer {
-                                    Some(
-                                        f.to_account
-                                            .ok_or_else(|| anyhow::anyhow!(tr("choose the account to transfer to")))?,
-                                    )
-                                } else {
-                                    None
-                                };
-                                let amt = if f.transfer || !f.expense { a } else { -a };
-                                let every: i64 = f.every.trim().parse().unwrap_or(1);
-                                if f.payee.trim().is_empty() {
-                                    anyhow::bail!(tr("write a description"));
-                                }
-                                // A transfer's postings are named by its accounts: the description goes in the notes.
-                                let memo = if f.transfer && f.memo.trim().is_empty() {
-                                    f.payee.clone()
-                                } else {
-                                    f.memo.clone()
-                                };
-                                let cat = if f.transfer { None } else { f.category };
-                                let until = f.end.until(d, every, &f.unit)?;
-                                self.db.add_scheduled(&NewScheduled {
-                                    account_id: acc,
-                                    to_account_id: to,
-                                    amount: amt,
-                                    payee: f.payee.clone(),
-                                    memo,
-                                    category_id: cat,
-                                    next_date: d,
-                                    every,
-                                    unit: f.unit.clone(),
-                                    until,
-                                })?;
-                                Ok(tr("Scheduled transaction added").into())
-                            })();
+                            let r = self.save_scheduled(f);
                             match r {
                                 Ok(m) => {
                                     message = Some(Ok(m));
@@ -1647,6 +1618,47 @@ pub(crate) fn repeat_end(ui: &mut Ui, salt: &str, end: &mut RepeatEnd) {
             ui.add(egui::TextEdit::singleline(&mut end.times).desired_width(40.0));
             ui.label(tr("times"));
         }
+    }
+}
+
+impl App {
+    /// Saves the form of a scheduled transaction: a new one, or the one being changed.
+    pub(crate) fn save_scheduled(&self, f: &SchedForm) -> Result<String> {
+        let acc = f.account.ok_or_else(|| anyhow::anyhow!(tr("choose the account")))?;
+        let d = parse_date(&f.date).ok_or_else(|| anyhow::anyhow!(tr("the date is not valid")))?;
+        let a = parse_amount(&f.amount)?.abs();
+        let to = if f.transfer {
+            Some(f.to_account.ok_or_else(|| anyhow::anyhow!(tr("choose the account to transfer to")))?)
+        } else {
+            None
+        };
+        let amt = if f.transfer || !f.expense { a } else { -a };
+        let every: i64 = f.every.trim().parse().unwrap_or(1);
+        if f.payee.trim().is_empty() {
+            anyhow::bail!(tr("write a description"));
+        }
+        // A transfer's postings are named by its accounts: the description goes in the notes.
+        let memo = if f.transfer && f.memo.trim().is_empty() { f.payee.clone() } else { f.memo.clone() };
+        let cat = if f.transfer { None } else { f.category };
+        let until = f.end.until(d, every, &f.unit)?;
+        let s = NewScheduled {
+            account_id: acc,
+            to_account_id: to,
+            amount: amt,
+            payee: f.payee.clone(),
+            memo,
+            category_id: cat,
+            next_date: d,
+            every,
+            unit: f.unit.clone(),
+            until,
+        };
+        if let Some(id) = f.editing {
+            self.db.update_scheduled(id, &s)?;
+            return Ok(tr("Scheduled transaction changed").into());
+        }
+        self.db.add_scheduled(&s)?;
+        Ok(tr("Scheduled transaction added").into())
     }
 }
 

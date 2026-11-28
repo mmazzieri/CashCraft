@@ -145,3 +145,31 @@ fn the_last_occurrence_before_an_end_date_falls_on_the_day_of_the_repetition() {
     // Too far to count in a preview: no date rather than a wrong one.
     assert_eq!(crate::db::last_on_or_before(day("2026-01-01"), 1, "day", day("2030-01-01")), None);
 }
+
+#[test]
+fn a_scheduled_movement_changes_from_its_next_date_and_keeps_what_was_recorded() {
+    let (db, bank, fund) = books();
+    let first = day("2026-03-01");
+    let done = db.add_repeating(&monthly(bank, Some(fund), "2026-03-01", 5_000), &[], false, first).unwrap();
+    let id = done.scheduled.unwrap();
+    let mut s = db.scheduled_item(id).unwrap().to_new();
+    (s.to_account_id, s.amount, s.every, s.until) = (None, -2_000, 2, Some(day("2026-09-01")));
+    s.category_id = Some(db.categories().unwrap()[0].id);
+    db.update_scheduled(id, &s).unwrap();
+    let after = db.scheduled_item(id).unwrap();
+    assert_eq!((after.to_account_id, after.amount, after.every, after.until), (None, -2_000, 2, s.until));
+    assert!(after.category_id.is_some());
+    // The transfer recorded before the change stays.
+    assert_eq!(balance(&db, fund), 5_000);
+    // The checks of a new one, with nothing changed.
+    for wrong in [
+        NewScheduled { to_account_id: Some(bank), ..s.clone() },
+        NewScheduled { until: Some(day("2026-01-01")), ..s.clone() },
+        NewScheduled { every: 0, ..s.clone() },
+    ] {
+        assert!(db.update_scheduled(id, &wrong).is_err());
+    }
+    assert!(db.update_scheduled(id + 1000, &s).is_err());
+    assert_eq!(db.scheduled_item(id).unwrap().amount, -2_000);
+    assert_sound(&db, "changed schedule");
+}

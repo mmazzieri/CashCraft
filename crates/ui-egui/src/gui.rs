@@ -378,7 +378,7 @@ pub struct AccountForm {
 }
 
 /// How a repetition ends, as a form has it.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EndKind {
     #[default]
     Never,
@@ -430,7 +430,36 @@ pub struct SchedForm {
     /// The date of the transaction it is made from, and the due date the form wrote: while the due
     /// date is still that one, it follows the repetition when that changes.
     pub from: Option<(NaiveDate, String)>,
+    /// The scheduled transaction being changed; none for a new one.
+    pub editing: Option<i64>,
     pub error: String,
+}
+
+impl SchedForm {
+    /// The form of scheduled transaction `s`, to change it.
+    pub fn editing(s: &db::Scheduled) -> Self {
+        let end = match s.until {
+            Some(d) => RepeatEnd { kind: EndKind::OnDate, date: fmt_date(d), ..Default::default() },
+            None => RepeatEnd::default(),
+        };
+        SchedForm {
+            account: Some(s.account_id),
+            to_account: s.to_account_id,
+            transfer: s.to_account_id.is_some(),
+            amount: cashcraft_engine::money::fmt_plain(s.amount.saturating_abs()),
+            expense: s.amount < 0,
+            payee: s.payee.clone(),
+            memo: s.memo.clone(),
+            category: s.category_id,
+            date: fmt_date(s.next_date),
+            every: s.every.to_string(),
+            unit: s.unit.clone(),
+            end,
+            from: None,
+            editing: Some(s.id),
+            error: String::new(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -1236,6 +1265,7 @@ impl App {
             unit: s.unit,
             end: RepeatEnd::default(),
             from: Some((date, fmt_date(next))),
+            editing: None,
             error: String::new(),
         }));
         Ok(())

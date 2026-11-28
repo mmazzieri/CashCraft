@@ -252,6 +252,24 @@ pub struct Scheduled {
     pub until: Option<NaiveDate>,
 }
 
+impl Scheduled {
+    /// The same item, as a change to it starts from.
+    pub fn to_new(&self) -> NewScheduled {
+        NewScheduled {
+            account_id: self.account_id,
+            to_account_id: self.to_account_id,
+            amount: self.amount,
+            payee: self.payee.clone(),
+            memo: self.memo.clone(),
+            category_id: self.category_id,
+            next_date: self.next_date,
+            every: self.every,
+            unit: self.unit.clone(),
+            until: self.until,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct CategoryTotal {
     pub category_id: Option<i64>,
@@ -1408,7 +1426,8 @@ impl Db {
         Ok(out)
     }
 
-    pub fn add_scheduled(&self, s: &NewScheduled) -> Result<i64> {
+    /// The checks of a scheduled transaction, new or changed; its unit, as kept.
+    fn check_scheduled(&self, s: &NewScheduled) -> Result<&'static str> {
         let unit = normalize_unit(&s.unit)?;
         check_every(s.every)?;
         if let Some(to) = s.to_account_id {
@@ -1420,6 +1439,44 @@ impl Db {
         if s.until.is_some_and(|u| u < s.next_date) {
             bail!(tr("the last date comes before the first one"));
         }
+        Ok(unit)
+    }
+
+    /// The scheduled transaction `id`, as it can be given back to [`Db::update_scheduled`].
+    pub fn scheduled_item(&self, id: i64) -> Result<Scheduled> {
+        self.scheduled()?
+            .into_iter()
+            .find(|s| s.id == id)
+            .ok_or_else(|| anyhow!(trf("there is no scheduled transaction {id}", &[("id", &id)])))
+    }
+
+    /// Changes the scheduled transaction `id` from its next date on, with the checks of a new one. What was
+    /// recorded already stays as it is.
+    pub fn update_scheduled(&self, id: i64, s: &NewScheduled) -> Result<()> {
+        self.scheduled_item(id)?;
+        let unit = self.check_scheduled(s)?;
+        self.conn.execute(
+            "UPDATE scheduled_items SET account_id=?2, to_account_id=?3, amount=?4, payee=?5, memo=?6, category_id=?7,
+                    next_date=?8, every=?9, unit=?10, last_date=?11 WHERE id=?1",
+            params![
+                id,
+                s.account_id,
+                s.to_account_id,
+                s.amount,
+                s.payee,
+                s.memo,
+                if s.to_account_id.is_some() { None } else { s.category_id },
+                d2s(s.next_date),
+                s.every,
+                unit,
+                s.until.map(d2s)
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn add_scheduled(&self, s: &NewScheduled) -> Result<i64> {
+        let unit = self.check_scheduled(s)?;
         self.conn.execute(
             "INSERT INTO scheduled_items(account_id,to_account_id,amount,payee,memo,category_id,next_date,every,unit,id,last_date)
              VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",

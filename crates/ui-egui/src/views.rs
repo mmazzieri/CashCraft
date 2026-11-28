@@ -1288,6 +1288,7 @@ impl App {
     pub fn scheduled_view(&mut self, ui: &mut Ui) {
         let items = or_report(self.db.scheduled(), &mut self.toast);
         let mut del: Option<i64> = None;
+        let mut edit: Option<SchedForm> = None;
         let mut post = false;
         ui.horizontal(|ui| {
             if primary_button(ui, tr("+ New scheduled transaction")).clicked() {
@@ -1316,7 +1317,7 @@ impl App {
                     ui.label(RichText::new(tr("No scheduled transactions.")).color(pal().muted));
                     return;
                 }
-                egui::Grid::new("sched").striped(true).num_columns(7).spacing([18.0, 8.0]).show(ui, |ui| {
+                egui::Grid::new("sched").striped(true).num_columns(8).spacing([18.0, 8.0]).show(ui, |ui| {
                     for h in [
                         tr("Next"),
                         tr("Account"),
@@ -1324,6 +1325,7 @@ impl App {
                         tr("Category"),
                         tr("Amount"),
                         tr("Repetition"),
+                        "",
                         "",
                     ] {
                         ui.label(RichText::new(h.to_uppercase()).size(11.0).color(pal().muted));
@@ -1337,7 +1339,13 @@ impl App {
                             pal().text
                         }));
                         ui.label(&s.account);
-                        ui.label(&s.payee);
+                        if ui
+                            .add(egui::Label::new(&s.payee).sense(egui::Sense::click()))
+                            .on_hover_text(tr("Double click to change it"))
+                            .double_clicked()
+                        {
+                            edit = Some(SchedForm::editing(s));
+                        }
                         let cat = match s.to_account_id {
                             Some(to) => trf("[Transfer] {account}", &[("account", &self.account_name(to))]),
                             None => s.category.clone(),
@@ -1350,7 +1358,10 @@ impl App {
                             Some(last) => trf("{every}, until {date}", &[("every", &every), ("date", &fmt_date(last))]),
                             None => every,
                         });
-                        if ui.small_button("🗑").clicked() {
+                        if ui.small_button(tr("Edit…")).clicked() {
+                            edit = Some(SchedForm::editing(s));
+                        }
+                        if ui.small_button("🗑").on_hover_text(tr("Delete")).clicked() {
                             del = Some(s.id);
                         }
                         ui.end_row();
@@ -1363,6 +1374,9 @@ impl App {
         if post {
             let r = self.db.post_scheduled(db::today()).map(|p| p.message());
             self.act(ui, r);
+        }
+        if let Some(f) = edit {
+            self.dialog = Some(Dialog::Scheduled(f));
         }
         if let Some(id) = del {
             let r = self.db.delete_scheduled(id).map(|_| tr("Scheduled transaction deleted").to_string());

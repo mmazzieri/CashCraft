@@ -1424,3 +1424,50 @@ fn the_new_movement_form_does_transfers_and_repetitions() {
         assert_eq!(balance(&app, bank), 100_000 - 20_000 - 1_200 - 200);
     });
 }
+
+/// A scheduled transaction opens filled in, and saving changes it instead of adding another.
+#[test]
+fn a_scheduled_transaction_is_changed_in_its_own_form() {
+    with_lang(Lang::En, || {
+        let db = Db::open_in_memory().unwrap();
+        let bank = db.add_account("Bank", AccountKind::Bank, "EUR", 0, "").unwrap();
+        let next = cashcraft_engine::db::advance(cashcraft_engine::db::today(), 1, "month");
+        let id = db
+            .add_scheduled(&cashcraft_engine::db::NewScheduled {
+                account_id: bank,
+                to_account_id: None,
+                amount: -3_000,
+                payee: "Rent".into(),
+                memo: String::new(),
+                category_id: None,
+                next_date: next,
+                every: 1,
+                unit: "month".into(),
+                until: Some(cashcraft_engine::db::last_of(next, 1, "month", 4).unwrap()),
+            })
+            .unwrap();
+        let mut app = App::new(db, None);
+        let mut f = SchedForm::editing(&app.db.scheduled_item(id).unwrap());
+        assert_eq!((f.payee.as_str(), f.expense, f.end.kind), ("Rent", true, crate::gui::EndKind::OnDate));
+        // Drawn, in the view and in its dialog.
+        let ctx = egui::Context::default();
+        app.view = View::Scheduled;
+        app.dialog = Some(Dialog::Scheduled(f.clone()));
+        for _ in 0..2 {
+            ctx.run_ui(Default::default(), |ui| {
+                app.scheduled_view(ui);
+                app.dialogs(&ui.ctx().clone());
+            })
+            .textures_delta
+            .clear();
+        }
+        (f.amount, f.end) = ("35".into(), crate::gui::RepeatEnd::default());
+        app.save_scheduled(&f).unwrap();
+        let all = app.db.scheduled().unwrap();
+        assert_eq!((all.len(), all[0].amount, all[0].until), (1, -3_500, None));
+        // A wrong change is refused and leaves it as it was.
+        f.date = "not a date".into();
+        assert!(app.save_scheduled(&f).is_err());
+        assert_eq!(app.db.scheduled_item(id).unwrap().amount, -3_500);
+    });
+}

@@ -757,6 +757,19 @@ fn definitions() -> Vec<ToolDef> {
             ),
         },
         ToolDef {
+            name: "update_scheduled",
+            description: "Changes a scheduled transaction from its next date on; what was recorded already stays as it is. Only the parameters given change. to_account makes it a transfer, and an empty to_account makes a transfer an ordinary transaction again. until or times set the end (times counted from next_date), and until null or empty takes the end away.",
+            schema: obj(
+                json!({"id": n("Id, from list_scheduled."),
+                "account": k(ACCOUNT), "amount": k(AMOUNT), "payee": s("Payee."), "next_date": s("Next due date."),
+                "every": n("Every how many units."), "unit": s("day, week, month, year."),
+                "until": s("The last day it may fall on; null or empty: it repeats for ever."),
+                "times": n("How many times in all from next_date, instead of until."),
+                "category": k(CATEGORY), "memo": s("Notes."), "to_account": k("Account to transfer to; empty: not a transfer.")}),
+                &["id"],
+            ),
+        },
+        ToolDef {
             name: "delete_scheduled",
             description: "Deletes a scheduled transaction.",
             schema: obj(json!({"id": n("Id.")}), &["id"]),
@@ -2201,6 +2214,50 @@ fn call_op(db: &Db, name: &str, a: &Value, roots: Option<&Roots>) -> Result<Valu
             })?;
             json!({"id": id})
         }
+        "update_scheduled" => {
+            let id = req_i64(a, "id")?;
+            let mut s = db.scheduled_item(id)?.to_new();
+            let given = |k| opt_str(a, k).filter(|v| !v.trim().is_empty());
+            if let Some(acc) = given("account") {
+                s.account_id = db.find_account(&acc)?.id;
+            }
+            if a.get("to_account").is_some_and(|v| !v.is_null()) {
+                s.to_account_id = given("to_account").map(|t| db.find_account(&t)).transpose()?.map(|t| t.id);
+            }
+            if let Some(c) = given("category") {
+                s.category_id = Some(db.find_category(&c)?.id);
+            }
+            if !a.get("amount").is_none_or(Value::is_null) {
+                s.amount = req_amount(a, "amount")?;
+            }
+            if let Some(p) = given("payee") {
+                s.payee = p;
+            }
+            if let Some(m) = opt_str(a, "memo") {
+                s.memo = m;
+            }
+            if let Some(d) = given("next_date") {
+                s.next_date = date_arg(&d)?;
+            }
+            if let Some(e) = opt_i64_strict(a, "every")? {
+                s.every = e;
+            }
+            if let Some(u) = given("unit") {
+                s.unit = db::normalize_unit(&u)?.to_string();
+            }
+            let clears_end =
+                a.get("until").is_some_and(|v| v.is_null() || v.as_str().is_some_and(|t| t.trim().is_empty()));
+            if clears_end && !a.get("times").is_none_or(Value::is_null) {
+                bail!(tr("give until or times, not both"));
+            }
+            match repetition_end(a, s.next_date, s.every, &s.unit)? {
+                Some(end) => s.until = Some(end),
+                None if clears_end => s.until = None,
+                None => {}
+            }
+            db.update_scheduled(id, &s)?;
+            json!({"scheduled": db.scheduled_item(id)?, "message": tr("scheduled transaction changed")})
+        }
         "delete_scheduled" => {
             db.delete_scheduled(req_i64(a, "id")?)?;
             json!({"message": tr("scheduled transaction deleted")})
@@ -2958,6 +3015,36 @@ mod tests {
             .is_err()
         );
         assert_eq!(db.scheduled().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn a_scheduled_transaction_changes_only_what_is_given() {
+        let db = one_account();
+        db.add_account("B", AccountKind::Bank, "EUR", 0, "").unwrap();
+        let a = json!({"account": "A", "amount": -5, "payee": "Gym", "next_date": "2030-01-10", "times": 3});
+        let id = call(&db, "add_scheduled", &a, None).unwrap()["id"].as_i64().unwrap();
+        let edit = |args: Value| call(&db, "update_scheduled", &args, None);
+        edit(json!({"id": id, "amount": -7})).unwrap();
+        let s = db.scheduled_item(id).unwrap();
+        assert_eq!(
+            (s.amount, s.payee.as_str(), s.until),
+            (-700, "Gym", Some(db::last_of(s.next_date, 1, "month", 3).unwrap()))
+        );
+        // The end goes away, then comes back counted from the next date.
+        edit(json!({"id": id, "until": null})).unwrap();
+        assert_eq!(db.scheduled_item(id).unwrap().until, None);
+        edit(json!({"id": id, "next_date": "2030-02-10", "times": 2})).unwrap();
+        assert_eq!(db.scheduled_item(id).unwrap().until, NaiveDate::from_ymd_opt(2030, 3, 10));
+        // A transfer, and back.
+        edit(json!({"id": id, "to_account": "B", "amount": 7})).unwrap();
+        assert!(db.scheduled_item(id).unwrap().to_account_id.is_some());
+        edit(json!({"id": id, "to_account": ""})).unwrap();
+        assert!(db.scheduled_item(id).unwrap().to_account_id.is_none());
+        // Refused, with nothing changed.
+        assert!(edit(json!({"id": id, "until": null, "times": 2})).is_err());
+        assert!(edit(json!({"id": id, "to_account": "A"})).is_err());
+        assert!(edit(json!({"id": id + 99, "amount": 1})).is_err());
+        assert_eq!(db.scheduled_item(id).unwrap().amount, 700);
     }
 
     #[test]
