@@ -134,7 +134,8 @@ fn a_repetition_of_one_time_writes_the_movement_and_schedules_nothing() {
     // A wrong interval is refused even when nothing would be scheduled.
     let zero = NewScheduled { every: 0, ..early };
     assert!(db.add_repeating(&NewScheduled { until: Some(first), ..zero }, &[], false, first).is_err());
-    assert_eq!(count(&db, fund), 1);    assert_sound(&db, "one occurrence");
+    assert_eq!(count(&db, fund), 1);
+    assert_sound(&db, "one occurrence");
 }
 
 #[test]
