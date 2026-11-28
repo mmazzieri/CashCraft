@@ -1622,17 +1622,18 @@ pub fn check_every(every: i64) -> Result<()> {
     Ok(())
 }
 
-/// The day of the last occurrence from `first` that falls on or before `until`, at most [`MAX_TIMES`] of them.
-pub fn last_on_or_before(first: NaiveDate, every: i64, unit: &str, until: NaiveDate) -> NaiveDate {
+/// The day of the last occurrence from `first` that falls on or before `until`; none when it is more than
+/// [`MAX_TIMES`] occurrences away, so that a preview stays cheap.
+pub fn last_on_or_before(first: NaiveDate, every: i64, unit: &str, until: NaiveDate) -> Option<NaiveDate> {
     let mut day = first;
-    for _ in 1..MAX_TIMES {
+    for _ in 0..MAX_TIMES {
         let next = advance(day, every, unit);
         if next > until || next <= day {
-            break;
+            return Some(day);
         }
         day = next;
     }
-    day
+    None
 }
 
 pub fn normalize_unit(u: &str) -> Result<&'static str> {

@@ -215,6 +215,7 @@ The day of the value, as the bank or the platform shows it	Il giorno del valore,
 the last date comes before the first one	la data di fine viene prima della prima scadenza
 the last date is not valid	la data di fine non è valida
 The last one is on {date}.	L'ultimo è il {date}.
+They end by {date}.	Finiscono entro il {date}.
 the number of times goes from 1 to {max}	il numero di volte va da 1 a {max}
 the value of an account cannot be below zero	il valore di un conto non può essere sotto zero
 The value of the account cannot be read: {error}	Il valore del conto non si può leggere: {error}

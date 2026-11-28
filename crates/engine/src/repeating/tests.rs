@@ -141,5 +141,7 @@ fn a_repetition_of_one_time_writes_the_movement_and_schedules_nothing() {
 #[test]
 fn the_last_occurrence_before_an_end_date_falls_on_the_day_of_the_repetition() {
     let last = crate::db::last_on_or_before(day("2026-01-10"), 1, "month", day("2026-03-15"));
-    assert_eq!(last, day("2026-03-10"));
+    assert_eq!(last, Some(day("2026-03-10")));
+    // Too far to count in a preview: no date rather than a wrong one.
+    assert_eq!(crate::db::last_on_or_before(day("2026-01-01"), 1, "day", day("2030-01-01")), None);
 }
