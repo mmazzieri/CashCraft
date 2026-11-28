@@ -100,6 +100,10 @@ scheduled from one period later, in one change (a `date` still to come is only s
 both null when the movement written was the only one. `until` (the last day it may fall on) or `times` (how many in all, the first
 included), never both, end the repetition; `add_scheduled` takes them too, counted from `next_date`, and `list_scheduled` returns
 `until`. An item whose occurrences are all recorded is removed, and the projected balance stops at its last date.
+`update_scheduled` changes a scheduled transaction from its next date on, only in what is given, with the checks of a new one;
+what was recorded already stays. An empty `to_account` makes a transfer an ordinary transaction again, an empty `category`
+takes the category away, and `until: null` the end. `list_scheduled` says `by_times`, true when the end was given as a
+number of times.
 
 ## Allowed folders
 
