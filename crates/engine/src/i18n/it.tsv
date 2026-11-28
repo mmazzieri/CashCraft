@@ -1231,9 +1231,9 @@ The projection could not be made: {error}	Non è stato possibile calcolare la pr
 {payee} ({n} due dates overdue)	{payee} ({n} scadenze arretrate)
 Change the scheduled transaction	Modifica il movimento pianificato
 Double click to change it	Doppio clic per modificarlo
-Edit…	Modifica…
 Next due date	Prossima scadenza
 Scheduled transaction changed	Movimento pianificato modificato
 The change applies from the next due date on: what was recorded stays as it is.	La modifica vale dalla prossima scadenza: quello che è già registrato resta com'è.
 scheduled transaction changed	movimento pianificato modificato
 there is no scheduled transaction {id}	non c'è il movimento pianificato {id}
+it was recorded meanwhile: close the form and open it again	nel frattempo è stato registrato: chiudere il modulo e riaprirlo

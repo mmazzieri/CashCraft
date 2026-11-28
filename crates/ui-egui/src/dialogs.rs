@@ -1633,7 +1633,8 @@ impl App {
             None
         };
         let amt = if f.transfer || !f.expense { a } else { -a };
-        let every: i64 = f.every.trim().parse().unwrap_or(1);
+        let every: i64 =
+            f.every.trim().parse().map_err(|_| anyhow::anyhow!(tr("the repetition goes from 1 to 1000")))?;
         if f.payee.trim().is_empty() {
             anyhow::bail!(tr("write a description"));
         }
@@ -1653,8 +1654,14 @@ impl App {
             unit: f.unit.clone(),
             until,
         };
-        if let Some(id) = f.editing {
-            self.db.update_scheduled(id, &s)?;
+        if let Some((id, opened)) = f.editing {
+            // A due date recorded while the form was open is not moved back: that would record it twice.
+            self.db.atomically(|| {
+                if self.db.scheduled_item(id)?.next_date != opened {
+                    anyhow::bail!(tr("it was recorded meanwhile: close the form and open it again"));
+                }
+                self.db.update_scheduled(id, &s)
+            })?;
             return Ok(tr("Scheduled transaction changed").into());
         }
         self.db.add_scheduled(&s)?;

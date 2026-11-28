@@ -1339,13 +1339,20 @@ impl App {
                             pal().text
                         }));
                         ui.label(&s.account);
-                        if ui
+                        let row = ui
                             .add(egui::Label::new(&s.payee).sense(egui::Sense::click()))
-                            .on_hover_text(tr("Double click to change it"))
-                            .double_clicked()
-                        {
+                            .on_hover_text(tr("Double click to change it"));
+                        if row.double_clicked() {
                             edit = Some(SchedForm::editing(s));
                         }
+                        row.context_menu(|ui| {
+                            if ui.button(tr("✏ Edit…")).clicked() {
+                                edit = Some(SchedForm::editing(s));
+                            }
+                            if ui.button(tr("🗑 Delete")).clicked() {
+                                del = Some(s.id);
+                            }
+                        });
                         let cat = match s.to_account_id {
                             Some(to) => trf("[Transfer] {account}", &[("account", &self.account_name(to))]),
                             None => s.category.clone(),
@@ -1358,7 +1365,7 @@ impl App {
                             Some(last) => trf("{every}, until {date}", &[("every", &every), ("date", &fmt_date(last))]),
                             None => every,
                         });
-                        if ui.small_button(tr("Edit…")).clicked() {
+                        if ui.small_button(tr("✏ Edit…")).clicked() {
                             edit = Some(SchedForm::editing(s));
                         }
                         if ui.small_button("🗑").on_hover_text(tr("Delete")).clicked() {

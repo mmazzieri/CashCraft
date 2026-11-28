@@ -1466,8 +1466,18 @@ fn a_scheduled_transaction_is_changed_in_its_own_form() {
         let all = app.db.scheduled().unwrap();
         assert_eq!((all.len(), all[0].amount, all[0].until), (1, -3_500, None));
         // A wrong change is refused and leaves it as it was.
-        f.date = "not a date".into();
-        assert!(app.save_scheduled(&f).is_err());
+        let mut wrong = f.clone();
+        wrong.date = "not a date".into();
+        assert!(app.save_scheduled(&wrong).is_err());
+        wrong = f.clone();
+        (wrong.every, wrong.amount) = ("abc".into(), "1".into());
+        assert!(app.save_scheduled(&wrong).is_err());
         assert_eq!(app.db.scheduled_item(id).unwrap().amount, -3_500);
+        // Recorded while the form was open: its next date is not moved back.
+        let mut moved = app.db.scheduled_item(id).unwrap().to_new();
+        moved.next_date = cashcraft_engine::db::advance(next, 1, "month");
+        app.db.update_scheduled(id, &moved).unwrap();
+        assert!(app.save_scheduled(&f).is_err());
+        assert_eq!(app.db.scheduled_item(id).unwrap().next_date, moved.next_date);
     });
 }

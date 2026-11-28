@@ -430,8 +430,8 @@ pub struct SchedForm {
     /// The date of the transaction it is made from, and the due date the form wrote: while the due
     /// date is still that one, it follows the repetition when that changes.
     pub from: Option<(NaiveDate, String)>,
-    /// The scheduled transaction being changed; none for a new one.
-    pub editing: Option<i64>,
+    /// The scheduled transaction being changed, with its next date when the form was opened; none for a new one.
+    pub editing: Option<(i64, NaiveDate)>,
     pub error: String,
 }
 
@@ -456,7 +456,7 @@ impl SchedForm {
             unit: s.unit.clone(),
             end,
             from: None,
-            editing: Some(s.id),
+            editing: Some((s.id, s.next_date)),
             error: String::new(),
         }
     }
