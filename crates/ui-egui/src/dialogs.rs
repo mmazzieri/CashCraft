@@ -1639,8 +1639,13 @@ impl App {
         if f.payee.trim().is_empty() {
             anyhow::bail!(tr("write a description"));
         }
-        // A transfer's postings are named by its accounts: the description goes in the notes.
-        let memo = if f.transfer && f.memo.trim().is_empty() { f.payee.clone() } else { f.memo.clone() };
+        // A new transfer's postings are named by its accounts: the description goes in the notes.
+        // A change keeps the notes as written, so they can be cleared.
+        let memo = if f.transfer && f.editing.is_none() && f.memo.trim().is_empty() {
+            f.payee.clone()
+        } else {
+            f.memo.clone()
+        };
         let cat = if f.transfer { None } else { f.category };
         let until = f.end.until(d, every, &f.unit)?;
         let s = NewScheduled {
