@@ -1,12 +1,16 @@
-//! The value of an investment account, above its register: what it is worth, what was put in and what it gained, the
-//! values written so far and a row to write today's, all from `cashcraft_engine::valuations`.
+//! Above the register: the balance of the account month by month and, for an investment account, its value: what
+//! it is worth, what was put in and what it gained, the values written so far and a row to write today's, all from
+//! `cashcraft_engine::valuations`.
 
-use crate::gui::{App, amount_color, card, error_text, money, pal, primary_button, small_caps};
+use crate::gui::{App, amount_color, card, error_text, line_chart, money, pal, primary_button, small_caps};
 use cashcraft_engine::db::{self, AccountKind};
 use cashcraft_engine::i18n::{tr, trf};
 use cashcraft_engine::money::{fmt_date, fmt_eur, parse_amount, parse_date};
 use cashcraft_engine::valuations::Performance;
 use egui::{self, RichText, Ui};
+
+/// The balance at the end of each month, or why it could not be read.
+pub type Balances = Result<Vec<(String, cashcraft_engine::db::Cents)>, String>;
 
 /// What is typed in the row of a new value, and the values of the account shown, read again when the data changes.
 #[derive(Default)]
@@ -153,6 +157,42 @@ impl App {
             let r = self.db.delete_valuation(account_id, date).map(|_| tr("Value deleted").to_string());
             self.act(ui, r);
         }
+    }
+}
+
+impl App {
+    /// Above the register of any account: its balance at the end of each of the last twelve months, folded until opened.
+    pub(crate) fn balance_chart(&mut self, ui: &mut Ui, account_id: i64) {
+        card(ui, |ui| {
+            ui.set_width(ui.available_width());
+            let open = self.balances_open;
+            let r = egui::CollapsingHeader::new(tr("Balance over time (12 months)"))
+                .id_salt(("balances", account_id))
+                .open(Some(open))
+                .show(ui, |ui| {
+                    if self.balances.as_ref().is_none_or(|(id, _)| *id != account_id) {
+                        let read = self.db.balance_history(account_id, 12, db::today()).map_err(|e| format!("{e:#}"));
+                        self.balances = Some((account_id, read));
+                    }
+                    match self.balances.as_ref().map(|(_, r)| r) {
+                        Some(Ok(data)) => line_chart(ui, data, 180.0),
+                        Some(Err(e)) => {
+                            ui.label(
+                                RichText::new(trf("The balances cannot be read: {error}", &[("error", e)]))
+                                    .color(pal().red),
+                            );
+                            if ui.link(tr("Try again")).clicked() {
+                                self.balances = None;
+                            }
+                        }
+                        None => {}
+                    }
+                });
+            if r.header_response.clicked() {
+                self.balances_open = !open;
+            }
+        });
+        ui.add_space(8.0);
     }
 }
 

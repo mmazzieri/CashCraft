@@ -1398,6 +1398,18 @@ impl Db {
         Ok(out)
     }
 
+    /// The balance of an account at the end of each of the last `months` months, the last of them the month of `until`.
+    pub fn balance_history(&self, account_id: i64, months: u32, until: NaiveDate) -> Result<Vec<(String, Cents)>> {
+        let first = first_of_month(until);
+        let mut out = Vec::new();
+        for i in (0..months).rev() {
+            let m = first.checked_sub_months(Months::new(i)).unwrap_or(first);
+            let (_, to) = month_range(m);
+            out.push((m.format("%Y-%m").to_string(), self.balance_on(account_id, to)?));
+        }
+        Ok(out)
+    }
+
     // ---------------------------------------------------------- pianificati
 
     pub fn scheduled(&self) -> Result<Vec<Scheduled>> {

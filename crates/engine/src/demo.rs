@@ -218,4 +218,23 @@ mod tests {
         let today: i64 = accounts.iter().map(|a| a.balance).sum();
         assert_eq!(db.net_worth(None).unwrap(), today);
     }
+
+    /// Month by month, the balances of the accounts add up to the net worth, and an account ends on its balance.
+    #[test]
+    fn the_balances_of_the_accounts_by_month_add_up_to_the_net_worth() {
+        let db = Db::open_in_memory().unwrap();
+        seed(&db).unwrap();
+        let today = db::today();
+        let accounts = db.accounts(true).unwrap();
+        let worth = db.net_worth_history(12, today).unwrap();
+        let each: Vec<_> = accounts.iter().map(|a| db.balance_history(a.id, 12, today).unwrap()).collect();
+        for (i, (month, total)) in worth.iter().enumerate() {
+            let sum: i64 = each.iter().map(|h| h[i].1).sum();
+            assert_eq!(sum, *total, "{month}");
+        }
+        for (a, h) in accounts.iter().zip(&each) {
+            assert_eq!(h.last().map(|m| m.1), Some(a.balance), "{}", a.name);
+        }
+        assert!(each.iter().any(|h| h.first() != h.last()), "the balances change over the year");
+    }
 }

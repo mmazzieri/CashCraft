@@ -1495,3 +1495,33 @@ fn a_scheduled_transaction_is_changed_in_its_own_form() {
         assert_eq!(app.db.scheduled_item(id).unwrap().next_date, moved.next_date);
     });
 }
+
+/// The chart above a register is read only when opened, ends on the account's balance, says when it cannot be read and
+/// is read again after a change.
+#[test]
+fn the_balance_of_an_account_is_charted_month_by_month() {
+    with_lang(Lang::En, || {
+        let db = Db::open_in_memory().unwrap();
+        let bank = db.add_account("Bank", AccountKind::Bank, "EUR", 100_000, "").unwrap();
+        let mut app = App::new(db, None);
+        let ctx = egui::Context::default();
+        let draw =
+            |app: &mut App| ctx.run_ui(Default::default(), |ui| app.register(ui, Some(bank))).textures_delta.clear();
+        draw(&mut app);
+        assert!(app.balances.is_none(), "folded, it reads nothing");
+        app.balances_open = true;
+        draw(&mut app);
+        let Some((id, Ok(months))) = &app.balances else { panic!("not read") };
+        assert_eq!((*id, months.len()), (bank, 12));
+        assert_eq!(months.last().map(|m| m.1), Some(100_000));
+        app.db.conn.execute_batch("ALTER TABLE journal_postings RENAME TO gone").unwrap();
+        app.reload();
+        assert!(app.balances.is_none(), "a change reads it again");
+        draw(&mut app);
+        assert!(matches!(app.balances, Some((_, Err(_)))));
+        app.db.conn.execute_batch("ALTER TABLE gone RENAME TO journal_postings").unwrap();
+        app.reload();
+        draw(&mut app);
+        assert!(matches!(app.balances, Some((_, Ok(_)))));
+    });
+}

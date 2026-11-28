@@ -831,6 +831,10 @@ pub struct App {
     pub dash: Option<Dash>,
     /// The value of the investment account in view.
     pub values: crate::investments::ValuesState,
+    /// The balance by month of the account in view, read when its chart is open and again when the data changes.
+    pub balances: Option<(i64, crate::investments::Balances)>,
+    /// The chart of the balances is open.
+    pub balances_open: bool,
     /// The projected balances and the day they start from, made again when the data or the day
     /// changes; the error when they could not be made.
     pub forecasts: Option<(NaiveDate, std::result::Result<Vec<cashcraft_engine::forecast::Forecast>, String>)>,
@@ -1010,6 +1014,8 @@ impl App {
             rename_cat: None,
             dash: None,
             values: Default::default(),
+            balances: None,
+            balances_open: false,
             forecasts: None,
             forecast_account: None,
             report: None,
@@ -1035,6 +1041,10 @@ impl App {
             let first = app.accounts.first().map(|a| a.id);
             app.view = match v.as_str() {
                 "register" | "movimenti" | "selected" | "transfer" | "new" | "nuovo" => View::Register(first),
+                "balances" | "saldi" => {
+                    app.balances_open = true;
+                    View::Register(first)
+                }
                 "all" | "tutti" => View::Register(None),
                 "reports" | "report" => View::Reports,
                 "budget" | "envelopes" | "buste" => View::Budget,
@@ -1134,6 +1144,7 @@ impl App {
         }
         self.envelopes.stale = true;
         self.values.read = None;
+        self.balances = None;
     }
 
     pub fn reload_txs(&mut self) {

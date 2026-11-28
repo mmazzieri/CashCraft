@@ -26,6 +26,8 @@ Only accounts of the kind *Investment* take values; a value is zero or more, at 
 
 Above the register of an investment account: what it is worth, what was put in (the money moved in less the money
 taken out, with the opening balance) and the gain (every change in value, with its share of what was put in), the
-values written and their changes. `cashcraft-cli accounts values` and `list_valuations` give the same.
+values written and their changes. `cashcraft-cli accounts values` and `list_valuations` give the same. Above the register of every account, *Balance
+over time (12 months)* opens the chart of its balance at the end of each month, the investments at their value; the
+balances of the accounts of a month add up to the net worth of that month.
 
 Quantities and prices of single securities, and fetching prices from the network, are not part of this.

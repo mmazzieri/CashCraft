@@ -26,7 +26,8 @@
 ## What it does
 
 - **Accounts** grouped by type (current accounts, cash, credit cards, savings, investments,
-  loans) with live balances and net worth.
+  loans) with live balances and net worth; above each register, the balance of the account at the end of each of
+  the last twelve months (`cashcraft-cli report account <account>`, `account_history` over MCP).
 - **Register** for each account with running balance, a "cleared" mark, search and filters by
   period and category; transfers between accounts. **Turn into transfer…** (selected row, context menu
   or ⌘T/Ctrl+T) makes a transfer of an imported line and joins the other side when it is there already;

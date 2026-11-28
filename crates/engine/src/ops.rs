@@ -599,6 +599,14 @@ fn definitions() -> Vec<ToolDef> {
             schema: obj(json!({"months": n("How many months of history (default 12).")}), &[]),
         },
         ToolDef {
+            name: "account_history",
+            description: "Current balance of one account and its balance at the end of each month; an investment account at its value.",
+            schema: obj(
+                json!({"account": k(ACCOUNT), "months": n("How many months of history (default 12).")}),
+                &["account"],
+            ),
+        },
+        ToolDef {
             name: "set_budget",
             description: "Sets the monthly budget of a category (0 removes it).",
             schema: obj(
@@ -1951,6 +1959,16 @@ fn call_op(db: &Db, name: &str, a: &Value, roots: Option<&Roots>) -> Result<Valu
                 .map(|(m, v)| json!({"month": m, "net_worth": v}))
                 .collect();
             json!({"net_worth": db.net_worth(None)?, "history": hist})
+        }
+        "account_history" => {
+            let acc = db.find_account(&req_str(a, "account")?)?;
+            let months = opt_i64(a, "months").unwrap_or(12).clamp(1, 120) as u32;
+            let hist: Vec<Value> = db
+                .balance_history(acc.id, months, db::today())?
+                .into_iter()
+                .map(|(m, v)| json!({"month": m, "balance": v}))
+                .collect();
+            json!({"account": acc.name, "balance": acc.balance, "history": hist})
         }
         "set_budget" => {
             let c = db.find_category(&req_str(a, "category")?)?;
