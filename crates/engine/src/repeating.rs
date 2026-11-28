@@ -1,7 +1,7 @@
 //! A new movement that repeats: the one of its day written down and the next ones scheduled, in one change, so that
 //! the first is not counted twice.
 
-use crate::db::{Db, NewScheduled, NewTx, advance, normalize_unit};
+use crate::db::{Db, NewScheduled, NewTx, advance, check_every, normalize_unit};
 use anyhow::{Result, anyhow, bail};
 use chrono::NaiveDate;
 use serde::Serialize;
@@ -29,6 +29,7 @@ impl Db {
         today: NaiveDate,
     ) -> Result<Repeated> {
         let unit = normalize_unit(&s.unit)?;
+        check_every(s.every)?;
         if s.until.is_some_and(|u| u < s.next_date) {
             bail!(crate::i18n::tr("the last date comes before the first one"));
         }

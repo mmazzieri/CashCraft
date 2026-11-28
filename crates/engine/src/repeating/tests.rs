@@ -131,4 +131,14 @@ fn a_repetition_of_one_time_writes_the_movement_and_schedules_nothing() {
     let early = NewScheduled { until: Some(day("2026-02-01")), ..s };
     assert!(db.add_repeating(&early, &[], false, first).is_err());
     assert_eq!(count(&db, fund), 1);
+    // A wrong interval is refused even when nothing would be scheduled.
+    let zero = NewScheduled { every: 0, ..early };
+    assert!(db.add_repeating(&NewScheduled { until: Some(first), ..zero }, &[], false, first).is_err());
+    assert_eq!(count(&db, fund), 1);
+}
+
+#[test]
+fn the_last_occurrence_before_an_end_date_falls_on_the_day_of_the_repetition() {
+    let last = crate::db::last_on_or_before(day("2026-01-10"), 1, "month", day("2026-03-15"));
+    assert_eq!(last, day("2026-03-10"));
 }

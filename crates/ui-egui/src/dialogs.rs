@@ -1674,7 +1674,10 @@ pub(crate) fn repeat_note(f: &TxForm) -> String {
         &[("date", &fmt_date(date)), ("next", &fmt_date(next))],
     );
     match last {
-        Some(l) => format!("{note} {}", trf("The last one is on {date}.", &[("date", &fmt_date(l))])),
+        Some(l) => {
+            let l = db::last_on_or_before(date, every, &f.unit, l);
+            format!("{note} {}", trf("The last one is on {date}.", &[("date", &fmt_date(l))]))
+        }
         None => note,
     }
 }

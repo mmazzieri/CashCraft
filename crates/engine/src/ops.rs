@@ -262,7 +262,7 @@ const REPEAT_TIMES: &str = "To end the repetition: how many times in all, the fi
 fn repetition(a: &Value) -> Result<Option<(i64, String)>> {
     let every = opt_i64_strict(a, "every")?;
     let unit = opt_str(a, "unit").filter(|u| !u.trim().is_empty());
-    let ended = !a.get("until").is_none_or(Value::is_null) || !a.get("times").is_none_or(Value::is_null);
+    let ended = opt_str(a, "until").is_some_and(|u| !u.trim().is_empty()) || !a.get("times").is_none_or(Value::is_null);
     if every.is_none() && unit.is_none() && !ended {
         return Ok(None);
     }
@@ -2972,6 +2972,10 @@ mod tests {
         assert!(listed["scheduled"][0]["until"].is_string(), "{listed}");
         let both = json!({"account": "A", "amount": -5, "payee": "x", "times": 2, "until": "2030-01-01"});
         assert!(call(&db, "add_transaction", &both, None).is_err());
+        assert_eq!(db.scheduled().unwrap().len(), 1);
+        // An empty end is no end, and does not make a plain movement repeat.
+        let plain = json!({"account": "A", "amount": -5, "payee": "Once", "date": db::d2s(today), "until": ""});
+        call(&db, "add_transaction", &plain, None).unwrap();
         assert_eq!(db.scheduled().unwrap().len(), 1);
     }
 }

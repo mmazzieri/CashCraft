@@ -1410,9 +1410,7 @@ impl Db {
 
     pub fn add_scheduled(&self, s: &NewScheduled) -> Result<i64> {
         let unit = normalize_unit(&s.unit)?;
-        if !(1..=1000).contains(&s.every) {
-            bail!(tr("the repetition goes from 1 to 1000"));
-        }
+        check_every(s.every)?;
         if let Some(to) = s.to_account_id {
             if s.account_id == to {
                 bail!(tr("the two accounts of the transfer are the same"));
@@ -1604,6 +1602,7 @@ pub const MAX_TIMES: i64 = 1000;
 
 /// The day of the last of `times` occurrences, the first on `first`, every `every` `unit`.
 pub fn last_of(first: NaiveDate, every: i64, unit: &str, times: i64) -> Result<NaiveDate> {
+    check_every(every)?;
     if !(1..=MAX_TIMES).contains(&times) {
         bail!(trf("the number of times goes from 1 to {max}", &[("max", &MAX_TIMES)]));
     }
@@ -1613,6 +1612,27 @@ pub fn last_of(first: NaiveDate, every: i64, unit: &str, times: i64) -> Result<N
         day = advance(day, every, unit);
     }
     Ok(day)
+}
+
+/// Refuses a repetition of fewer than 1 or more than 1000 units.
+pub fn check_every(every: i64) -> Result<()> {
+    if !(1..=1000).contains(&every) {
+        bail!(tr("the repetition goes from 1 to 1000"));
+    }
+    Ok(())
+}
+
+/// The day of the last occurrence from `first` that falls on or before `until`, at most [`MAX_TIMES`] of them.
+pub fn last_on_or_before(first: NaiveDate, every: i64, unit: &str, until: NaiveDate) -> NaiveDate {
+    let mut day = first;
+    for _ in 1..MAX_TIMES {
+        let next = advance(day, every, unit);
+        if next > until || next <= day {
+            break;
+        }
+        day = next;
+    }
+    day
 }
 
 pub fn normalize_unit(u: &str) -> Result<&'static str> {
