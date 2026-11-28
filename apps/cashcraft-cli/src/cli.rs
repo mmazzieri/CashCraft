@@ -790,6 +790,41 @@ pub struct SchedAdd {
     pub to_account: Option<String>,
 }
 
+#[derive(Args, Debug)]
+pub struct SchedEdit {
+    /// Id of the scheduled transaction, from `scheduled list`
+    pub id: i64,
+    #[arg(long, short)]
+    pub account: Option<String>,
+    #[arg(long, allow_hyphen_values = true)]
+    pub amount: Option<String>,
+    #[arg(long, short)]
+    pub payee: Option<String>,
+    #[arg(long)]
+    pub next: Option<String>,
+    #[arg(long)]
+    pub every: Option<i64>,
+    /// day, week, month, year
+    #[arg(long)]
+    pub unit: Option<String>,
+    /// The last day it may fall on
+    #[arg(long, conflicts_with = "forever")]
+    pub until: Option<String>,
+    /// How many times in all from the next date, instead of --until
+    #[arg(long, conflicts_with = "forever")]
+    pub times: Option<i64>,
+    /// Take the end away: it repeats for ever
+    #[arg(long)]
+    pub forever: bool,
+    #[arg(long, short)]
+    pub category: Option<String>,
+    #[arg(long)]
+    pub memo: Option<String>,
+    /// Make it a transfer to this account; "" makes a transfer an ordinary transaction
+    #[arg(long)]
+    pub to_account: Option<String>,
+}
+
 #[derive(Subcommand, Debug)]
 pub enum SchedCmd {
     /// List the scheduled transactions
@@ -797,6 +832,8 @@ pub enum SchedCmd {
     /// Add a recurring transaction, or a transfer with --to-account; with --from-transaction, start
     /// from a transaction in the register (the next date is one period after it)
     Add(Box<SchedAdd>),
+    /// Change a scheduled transaction from its next date on; only the options given change
+    Edit(Box<SchedEdit>),
     /// Delete a scheduled transaction
     Delete { id: i64 },
     /// Record the scheduled transactions that are due
@@ -1290,6 +1327,41 @@ pub fn run(db: &Db, guard: &Guard, cmd: Cmd, as_json: bool) -> Result<()> {
                         ("every", v(every)),
                         ("unit", v(unit)),
                         ("until", o(&until)),
+                        ("times", times.map(|n| json!(n))),
+                        ("category", o(&category)),
+                        ("memo", o(&memo)),
+                        ("to_account", o(&to_account)),
+                    ]),
+                )
+            }
+            SchedCmd::Edit(edit) => {
+                let SchedEdit {
+                    id,
+                    account,
+                    amount,
+                    payee,
+                    next,
+                    every,
+                    unit,
+                    until,
+                    times,
+                    forever,
+                    category,
+                    memo,
+                    to_account,
+                } = *edit;
+                let until = if forever { Some(json!("")) } else { o(&until) };
+                (
+                    "update_scheduled",
+                    args(&[
+                        ("id", v(id)),
+                        ("account", o(&account)),
+                        ("amount", o(&amount)),
+                        ("payee", o(&payee)),
+                        ("next_date", o(&next)),
+                        ("every", every.map(|n| json!(n))),
+                        ("unit", o(&unit)),
+                        ("until", until),
                         ("times", times.map(|n| json!(n))),
                         ("category", o(&category)),
                         ("memo", o(&memo)),

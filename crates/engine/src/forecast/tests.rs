@@ -25,6 +25,7 @@ fn every_month(db: &Db, account_id: i64, to: Option<i64>, amount: Cents, payee: 
         every: 1,
         unit: "month".into(),
         until: None,
+        by_times: false,
     })
     .unwrap()
 }
@@ -92,6 +93,7 @@ fn a_long_overdue_daily_schedule_is_counted_whole() {
         every: 1,
         unit: "day".into(),
         until: None,
+        by_times: false,
     })
     .unwrap();
     let today = day("2026-01-01");
@@ -225,6 +227,7 @@ fn the_projection_stops_at_the_last_date_of_a_repetition() {
         every: 1,
         unit: "month".into(),
         until: Some(day("2026-02-15")),
+        by_times: false,
     })
     .unwrap();
     // Due on 1 January, past, and on 1 February; never on 1 March.

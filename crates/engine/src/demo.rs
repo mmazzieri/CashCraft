@@ -165,6 +165,7 @@ pub fn seed(db: &Db) -> Result<()> {
             every: 1,
             unit: "month".into(),
             until: None,
+            by_times: false,
         })?;
     }
     db.set_meta("demo", "1")?;

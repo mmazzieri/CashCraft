@@ -1309,6 +1309,7 @@ fn the_account_form_keeps_the_minimum_and_the_projection_warns_about_it() {
         every: 1,
         unit: "month".into(),
         until: None,
+        by_times: false,
     };
     db.add_scheduled(&sched).unwrap();
     let mut app = App::new(db, None);
@@ -1422,5 +1423,75 @@ fn the_new_movement_form_does_transfers_and_repetitions() {
         let last = cashcraft_engine::db::last_of(today, 1, "month", 3).unwrap();
         assert!(app.db.scheduled().unwrap().iter().any(|s| s.until == Some(last)));
         assert_eq!(balance(&app, bank), 100_000 - 20_000 - 1_200 - 200);
+    });
+}
+
+/// A scheduled transaction opens filled in, and saving changes it instead of adding another.
+#[test]
+fn a_scheduled_transaction_is_changed_in_its_own_form() {
+    with_lang(Lang::En, || {
+        let db = Db::open_in_memory().unwrap();
+        let bank = db.add_account("Bank", AccountKind::Bank, "EUR", 0, "").unwrap();
+        let next = cashcraft_engine::db::advance(cashcraft_engine::db::today(), 1, "month");
+        let id = db
+            .add_scheduled(&cashcraft_engine::db::NewScheduled {
+                account_id: bank,
+                to_account_id: None,
+                amount: -3_000,
+                payee: "Rent".into(),
+                memo: String::new(),
+                category_id: None,
+                next_date: next,
+                every: 1,
+                unit: "month".into(),
+                until: Some(cashcraft_engine::db::last_of(next, 1, "month", 4).unwrap()),
+                by_times: false,
+            })
+            .unwrap();
+        let mut app = App::new(db, None);
+        let mut f = SchedForm::editing(&app.db.scheduled_item(id).unwrap());
+        assert_eq!((f.payee.as_str(), f.expense, f.end.kind), ("Rent", true, crate::gui::EndKind::OnDate));
+        // An end chosen as a number of times opens so, with the times still to come.
+        let mut by_times = app.db.scheduled_item(id).unwrap().to_new();
+        by_times.by_times = true;
+        app.db.update_scheduled(id, &by_times).unwrap();
+        let g = SchedForm::editing(&app.db.scheduled_item(id).unwrap());
+        assert_eq!((g.end.kind, g.end.times.as_str()), (crate::gui::EndKind::After, "4"));
+        let mut three = g.clone();
+        three.end.times = "3".into();
+        app.save_scheduled(&three).unwrap();
+        let saved = app.db.scheduled_item(id).unwrap();
+        assert!(saved.by_times && saved.until == Some(cashcraft_engine::db::last_of(next, 1, "month", 3).unwrap()));
+        f = SchedForm::editing(&saved);
+        // Drawn, in the view and in its dialog.
+        let ctx = egui::Context::default();
+        app.view = View::Scheduled;
+        app.dialog = Some(Dialog::Scheduled(f.clone()));
+        for _ in 0..2 {
+            ctx.run_ui(Default::default(), |ui| {
+                app.scheduled_view(ui);
+                app.dialogs(&ui.ctx().clone());
+            })
+            .textures_delta
+            .clear();
+        }
+        (f.amount, f.end) = ("35".into(), crate::gui::RepeatEnd::default());
+        app.save_scheduled(&f).unwrap();
+        let all = app.db.scheduled().unwrap();
+        assert_eq!((all.len(), all[0].amount, all[0].until), (1, -3_500, None));
+        // A wrong change is refused and leaves it as it was.
+        let mut wrong = f.clone();
+        wrong.date = "not a date".into();
+        assert!(app.save_scheduled(&wrong).is_err());
+        wrong = f.clone();
+        (wrong.every, wrong.amount) = ("abc".into(), "1".into());
+        assert!(app.save_scheduled(&wrong).is_err());
+        assert_eq!(app.db.scheduled_item(id).unwrap().amount, -3_500);
+        // Recorded while the form was open: its next date is not moved back.
+        let mut moved = app.db.scheduled_item(id).unwrap().to_new();
+        moved.next_date = cashcraft_engine::db::advance(next, 1, "month");
+        app.db.update_scheduled(id, &moved).unwrap();
+        assert!(app.save_scheduled(&f).is_err());
+        assert_eq!(app.db.scheduled_item(id).unwrap().next_date, moved.next_date);
     });
 }

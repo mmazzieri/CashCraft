@@ -176,7 +176,8 @@ impl Db {
         let ninth = ruled && renamed && self.has_table("reconciliations")? && self.has_table("posting_ids")?;
         let tenth = ninth && self.has_table("envelope_changes")?;
         let eleventh = tenth && self.has_table("valuations")?;
-        let current = eleventh && self.has_column("scheduled_items", "last_date")?;
+        let twelfth = eleventh && self.has_column("scheduled_items", "last_date")?;
+        let current = twelfth && self.has_column("scheduled_items", "end_by_times")?;
         if current && !self.has_leftovers()? {
             return self.drop_leftovers();
         }
@@ -184,6 +185,7 @@ impl Db {
         let from = match (again, dated, current) {
             (false, _, _) => 1,
             (_, false, _) => 2,
+            (_, _, false) if twelfth => 12,
             (_, _, false) if eleventh => 11,
             (_, _, false) if tenth => 10,
             (_, _, false) if ninth => 9,
@@ -247,6 +249,10 @@ impl Db {
             self.conn.execute_batch(VALUATION_SCHEMA)?;
             if self.has_table("scheduled_items")? && !self.has_column("scheduled_items", "last_date")? {
                 self.conn.execute_batch("ALTER TABLE scheduled_items ADD COLUMN last_date TEXT")?;
+            }
+            if self.has_table("scheduled_items")? && !self.has_column("scheduled_items", "end_by_times")? {
+                self.conn
+                    .execute_batch("ALTER TABLE scheduled_items ADD COLUMN end_by_times INTEGER NOT NULL DEFAULT 0")?;
             }
             Ok(())
         })();
