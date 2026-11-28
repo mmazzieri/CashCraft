@@ -1237,3 +1237,5 @@ The change applies from the next due date on: what was recorded stays as it is.	
 scheduled transaction changed	movimento pianificato modificato
 there is no scheduled transaction {id}	non c'è il movimento pianificato {id}
 it was recorded meanwhile: close the form and open it again	nel frattempo è stato registrato: chiudere il modulo e riaprirlo
+{every}, once more, on {date}	{every}, ancora una volta, il {date}
+{every}, {n} more times, until {date}	{every}, ancora {n} volte, fino al {date}

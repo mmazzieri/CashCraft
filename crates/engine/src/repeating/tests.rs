@@ -26,6 +26,7 @@ fn monthly(account: i64, to: Option<i64>, date: &str, amount: Cents) -> NewSched
         every: 1,
         unit: "month".into(),
         until: None,
+        by_times: false,
     }
 }
 

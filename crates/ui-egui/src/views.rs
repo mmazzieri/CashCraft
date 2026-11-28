@@ -1361,9 +1361,26 @@ impl App {
                         let amt = if s.to_account_id.is_some() { -s.amount.abs() } else { s.amount };
                         ui.label(money(amt));
                         let every = db::unit_label(&s.unit, s.every);
-                        ui.label(match s.until {
-                            Some(last) => trf("{every}, until {date}", &[("every", &every), ("date", &fmt_date(last))]),
-                            None => every,
+                        let left = s
+                            .until
+                            .filter(|_| s.by_times)
+                            .and_then(|d| db::times_until(s.next_date, s.every, &s.unit, d));
+                        ui.label(match (s.until, left) {
+                            (Some(last), Some(n)) => {
+                                let date = fmt_date(last);
+                                if n == 1 {
+                                    trf("{every}, once more, on {date}", &[("every", &every), ("date", &date)])
+                                } else {
+                                    trf(
+                                        "{every}, {n} more times, until {date}",
+                                        &[("every", &every), ("n", &n), ("date", &date)],
+                                    )
+                                }
+                            }
+                            (Some(last), None) => {
+                                trf("{every}, until {date}", &[("every", &every), ("date", &fmt_date(last))])
+                            }
+                            (None, _) => every,
                         });
                         if ui.small_button(tr("✏ Edit…")).clicked() {
                             edit = Some(SchedForm::editing(s));

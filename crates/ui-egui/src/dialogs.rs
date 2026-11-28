@@ -810,6 +810,7 @@ impl App {
             every,
             unit: f.unit.clone(),
             until: f.end.until(date, every, &f.unit)?,
+            by_times: f.end.kind == EndKind::After,
         };
         // A transfer has no tags: the field is hidden then, but keeps what was typed before switching.
         let tags: &[String] = if to.is_some() { &[] } else { tags };
@@ -1653,6 +1654,7 @@ impl App {
             every,
             unit: f.unit.clone(),
             until,
+            by_times: f.end.kind == EndKind::After,
         };
         if let Some((id, opened)) = f.editing {
             // A due date recorded while the form was open is not moved back: that would record it twice.

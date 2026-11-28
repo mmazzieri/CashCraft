@@ -438,9 +438,12 @@ pub struct SchedForm {
 impl SchedForm {
     /// The form of scheduled transaction `s`, to change it.
     pub fn editing(s: &db::Scheduled) -> Self {
-        let end = match s.until {
-            Some(d) => RepeatEnd { kind: EndKind::OnDate, date: fmt_date(d), ..Default::default() },
-            None => RepeatEnd::default(),
+        // An end chosen as a number of times comes back so, counted from the next date.
+        let times = s.until.filter(|_| s.by_times).and_then(|d| db::times_until(s.next_date, s.every, &s.unit, d));
+        let end = match (s.until, times) {
+            (Some(d), Some(n)) => RepeatEnd { kind: EndKind::After, times: n.to_string(), date: fmt_date(d) },
+            (Some(d), None) => RepeatEnd { kind: EndKind::OnDate, date: fmt_date(d), ..Default::default() },
+            (None, _) => RepeatEnd::default(),
         };
         SchedForm {
             account: Some(s.account_id),

@@ -281,6 +281,11 @@ fn repetition_end(a: &Value, first: NaiveDate, every: i64, unit: &str) -> Result
     }
 }
 
+/// Whether the end of a repetition was given as a number of times.
+fn by_times(a: &Value) -> bool {
+    !a.get("times").is_none_or(Value::is_null)
+}
+
 const UNRECONCILING: [&str; 10] = [
     "update_transaction",
     "delete_transaction",
@@ -1580,6 +1585,7 @@ fn call_op(db: &Db, name: &str, a: &Value, roots: Option<&Roots>) -> Result<Valu
                     category_id: tx.category_id,
                     next_date: tx.date,
                     until: repetition_end(a, tx.date, every, &unit)?,
+                    by_times: by_times(a),
                     every,
                     unit,
                 };
@@ -1661,6 +1667,7 @@ fn call_op(db: &Db, name: &str, a: &Value, roots: Option<&Roots>) -> Result<Valu
                     category_id: None,
                     next_date: date,
                     until: repetition_end(a, date, every, &unit)?,
+                    by_times: by_times(a),
                     every,
                     unit,
                 };
@@ -2210,6 +2217,7 @@ fn call_op(db: &Db, name: &str, a: &Value, roots: Option<&Roots>) -> Result<Valu
                 category_id,
                 next_date,
                 until: repetition_end(a, next_date, every, &unit)?,
+                by_times: by_times(a),
                 every,
                 unit,
             })?;
@@ -2254,8 +2262,8 @@ fn call_op(db: &Db, name: &str, a: &Value, roots: Option<&Roots>) -> Result<Valu
                     bail!(tr("give until or times, not both"));
                 }
                 match repetition_end(a, s.next_date, s.every, &s.unit)? {
-                    Some(end) => s.until = Some(end),
-                    None if clears_end => s.until = None,
+                    Some(end) => (s.until, s.by_times) = (Some(end), by_times(a)),
+                    None if clears_end => (s.until, s.by_times) = (None, false),
                     None => {}
                 }
                 db.update_scheduled(id, &s)?;
@@ -3034,11 +3042,17 @@ mod tests {
             (s.amount, s.payee.as_str(), s.until),
             (-700, "Gym", Some(db::last_of(s.next_date, 1, "month", 3).unwrap()))
         );
+        // The end was chosen as a number of times, and is kept so.
+        assert!(db.scheduled_item(id).unwrap().by_times);
         // The end goes away, then comes back counted from the next date.
         edit(json!({"id": id, "until": null})).unwrap();
         assert_eq!(db.scheduled_item(id).unwrap().until, None);
+        assert!(!db.scheduled_item(id).unwrap().by_times);
         edit(json!({"id": id, "next_date": "2030-02-10", "times": 2})).unwrap();
         assert_eq!(db.scheduled_item(id).unwrap().until, NaiveDate::from_ymd_opt(2030, 3, 10));
+        assert!(db.scheduled_item(id).unwrap().by_times);
+        edit(json!({"id": id, "until": "2030-12-31"})).unwrap();
+        assert!(!db.scheduled_item(id).unwrap().by_times);
         // A transfer, and back.
         edit(json!({"id": id, "to_account": "B", "amount": 7})).unwrap();
         assert!(db.scheduled_item(id).unwrap().to_account_id.is_some());

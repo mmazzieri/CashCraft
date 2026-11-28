@@ -1309,6 +1309,7 @@ fn the_account_form_keeps_the_minimum_and_the_projection_warns_about_it() {
         every: 1,
         unit: "month".into(),
         until: None,
+        by_times: false,
     };
     db.add_scheduled(&sched).unwrap();
     let mut app = App::new(db, None);
@@ -1444,11 +1445,24 @@ fn a_scheduled_transaction_is_changed_in_its_own_form() {
                 every: 1,
                 unit: "month".into(),
                 until: Some(cashcraft_engine::db::last_of(next, 1, "month", 4).unwrap()),
+                by_times: false,
             })
             .unwrap();
         let mut app = App::new(db, None);
         let mut f = SchedForm::editing(&app.db.scheduled_item(id).unwrap());
         assert_eq!((f.payee.as_str(), f.expense, f.end.kind), ("Rent", true, crate::gui::EndKind::OnDate));
+        // An end chosen as a number of times opens so, with the times still to come.
+        let mut by_times = app.db.scheduled_item(id).unwrap().to_new();
+        by_times.by_times = true;
+        app.db.update_scheduled(id, &by_times).unwrap();
+        let g = SchedForm::editing(&app.db.scheduled_item(id).unwrap());
+        assert_eq!((g.end.kind, g.end.times.as_str()), (crate::gui::EndKind::After, "4"));
+        let mut three = g.clone();
+        three.end.times = "3".into();
+        app.save_scheduled(&three).unwrap();
+        let saved = app.db.scheduled_item(id).unwrap();
+        assert!(saved.by_times && saved.until == Some(cashcraft_engine::db::last_of(next, 1, "month", 3).unwrap()));
+        f = SchedForm::editing(&saved);
         // Drawn, in the view and in its dialog.
         let ctx = egui::Context::default();
         app.view = View::Scheduled;

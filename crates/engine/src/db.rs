@@ -219,6 +219,8 @@ pub struct NewScheduled {
     pub unit: String,
     /// The last day it may fall on; none: it repeats for ever.
     pub until: Option<NaiveDate>,
+    /// The end was chosen as a number of times, of which `until` is the last.
+    pub by_times: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -250,6 +252,8 @@ pub struct Scheduled {
     pub unit: String,
     /// The last day it may fall on; none: it repeats for ever.
     pub until: Option<NaiveDate>,
+    /// The end was chosen as a number of times, of which `until` is the last.
+    pub by_times: bool,
 }
 
 impl Scheduled {
@@ -266,6 +270,7 @@ impl Scheduled {
             every: self.every,
             unit: self.unit.clone(),
             until: self.until,
+            by_times: self.by_times,
         }
     }
 }
@@ -363,8 +368,9 @@ pub struct Db {
 /// with another name so that an older program fails to write, 8 the rules with conditions and order, the
 /// tags and the texts of the bank, in tables with other names, 9 the reconciliations with the bank, with the postings
 /// in a table with another name again, 10 the envelopes, 11 the values of investment accounts: see `docs/ledger.md`,
-/// `docs/reconcile.md`, `docs/envelopes.md` and `docs/investments.md`), 12 the last date of a scheduled item.
-pub const SCHEMA_VERSION: i64 = 12;
+/// `docs/reconcile.md`, `docs/envelopes.md` and `docs/investments.md`), 12 the last date of a scheduled item, 13 whether that end was chosen as a
+/// number of times.
+pub const SCHEMA_VERSION: i64 = 13;
 
 /// Tables of formats 0 and 1 with their name in 2. The rules have another one since 8. A window of an older program that has the file open
 /// fails at once when it writes to one, instead of doing half of what it was asked.
@@ -404,7 +410,8 @@ CREATE TABLE IF NOT EXISTS scheduled_items (
     next_date TEXT NOT NULL,
     every INTEGER NOT NULL DEFAULT 1,
     unit TEXT NOT NULL DEFAULT 'month',
-    last_date TEXT
+    last_date TEXT,
+    end_by_times INTEGER NOT NULL DEFAULT 0
 );
 "#;
 
@@ -1397,7 +1404,7 @@ impl Db {
         let cats: HashMap<i64, String> = self.categories()?.into_iter().map(|c| (c.id, c.path)).collect();
         let mut st = self.conn.prepare(
             "SELECT s.id, s.account_id, a.name, s.to_account_id, s.amount, s.payee, s.memo, s.category_id,
-                    s.next_date, s.every, s.unit, s.last_date
+                    s.next_date, s.every, s.unit, s.last_date, s.end_by_times
              FROM scheduled_items s JOIN accounts a ON a.id=s.account_id ORDER BY s.next_date",
         )?;
         let rows = st.query_map([], |r| {
@@ -1415,6 +1422,7 @@ impl Db {
                 every: r.get(9)?,
                 unit: r.get(10)?,
                 until: r.get::<_, Option<String>>(11)?.map(|d| s2d(&d)),
+                by_times: r.get::<_, i64>(12)? != 0,
             })
         })?;
         let mut out = Vec::new();
@@ -1457,7 +1465,7 @@ impl Db {
         let unit = self.check_scheduled(s)?;
         self.conn.execute(
             "UPDATE scheduled_items SET account_id=?2, to_account_id=?3, amount=?4, payee=?5, memo=?6, category_id=?7,
-                    next_date=?8, every=?9, unit=?10, last_date=?11 WHERE id=?1",
+                    next_date=?8, every=?9, unit=?10, last_date=?11, end_by_times=?12 WHERE id=?1",
             params![
                 id,
                 s.account_id,
@@ -1469,7 +1477,8 @@ impl Db {
                 d2s(s.next_date),
                 s.every,
                 unit,
-                s.until.map(d2s)
+                s.until.map(d2s),
+                s.until.is_some() && s.by_times
             ],
         )?;
         Ok(())
@@ -1478,8 +1487,8 @@ impl Db {
     pub fn add_scheduled(&self, s: &NewScheduled) -> Result<i64> {
         let unit = self.check_scheduled(s)?;
         self.conn.execute(
-            "INSERT INTO scheduled_items(account_id,to_account_id,amount,payee,memo,category_id,next_date,every,unit,id,last_date)
-             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+            "INSERT INTO scheduled_items(account_id,to_account_id,amount,payee,memo,category_id,next_date,every,unit,id,last_date,end_by_times)
+             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
             params![
                 s.account_id,
                 s.to_account_id,
@@ -1491,7 +1500,8 @@ impl Db {
                 s.every,
                 unit,
                 self.new_id("scheduled_items")?,
-                s.until.map(d2s)
+                s.until.map(d2s),
+                s.until.is_some() && s.by_times
             ],
         )?;
         Ok(self.conn.last_insert_rowid())
@@ -1535,6 +1545,7 @@ impl Db {
             every: 1,
             unit: "month".into(),
             until: None,
+            by_times: false,
         })
     }
 
@@ -1677,6 +1688,22 @@ pub fn check_every(every: i64) -> Result<()> {
         bail!(tr("the repetition goes from 1 to 1000"));
     }
     Ok(())
+}
+
+/// How many occurrences from `first` fall on or before `until`; none when more than [`MAX_TIMES`].
+pub fn times_until(first: NaiveDate, every: i64, unit: &str, until: NaiveDate) -> Option<i64> {
+    if until < first {
+        return Some(0);
+    }
+    let mut day = first;
+    for n in 1..=MAX_TIMES {
+        let next = advance(day, every, unit);
+        if next > until || next <= day {
+            return Some(n);
+        }
+        day = next;
+    }
+    None
 }
 
 /// The day of the last occurrence from `first` that falls on or before `until`; none when it is more than

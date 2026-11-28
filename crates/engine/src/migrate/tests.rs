@@ -534,7 +534,7 @@ fn a_file_without_transactions_and_an_empty_file_open() {
 }
 
 #[test]
-fn files_of_formats_2_to_11_open() {
+fn files_of_formats_2_to_12_open() {
     ledger_file_opens(2, include_str!("v2.sql"));
     ledger_file_opens(3, include_str!("v3.sql"));
     ledger_file_opens(4, include_str!("v4.sql"));
@@ -545,6 +545,7 @@ fn files_of_formats_2_to_11_open() {
     ledger_file_opens(9, include_str!("v9.sql"));
     ledger_file_opens(10, include_str!("v10.sql"));
     ledger_file_opens(11, include_str!("v11.sql"));
+    ledger_file_opens(12, include_str!("v12.sql"));
 }
 
 /// What is new is added, after a copy; everything else stays as it was.
@@ -554,7 +555,7 @@ fn ledger_file_opens(version: i64, schema: &str) {
     let table = match version {
         7 => "ledger_postings",
         8 => "book_postings",
-        9..=11 => "journal_postings",
+        9..=12 => "journal_postings",
         _ => "postings",
     };
     let run = |sql: &str| old.execute_batch(&sql.replace("postings", table)).unwrap();
@@ -1025,6 +1026,7 @@ fn a_migrated_file_is_like_a_new_one() {
         (9, include_str!("v9.sql")),
         (10, include_str!("v10.sql")),
         (11, include_str!("v11.sql")),
+        (12, include_str!("v12.sql")),
     ] {
         let dir = Dir::new(&format!("like-new-{version}"));
         let old = Connection::open(dir.file()).unwrap();
@@ -1209,8 +1211,33 @@ fn a_file_of_format_11_takes_the_end_of_a_repetition() {
         every: 1,
         unit: "month".into(),
         until: Some(day),
+        by_times: false,
     })
     .unwrap();
     assert!(db.scheduled().unwrap().iter().any(|s| s.until == Some(day)));
+    assert_sound(&db, "opened");
+}
+
+/// An end of format 12 stays a date, after a copy; one chosen as a number of times is kept so.
+#[test]
+fn a_file_of_format_12_keeps_its_ends_as_dates() {
+    let dir = Dir::new("format-12-end");
+    let old = Connection::open(dir.file()).unwrap();
+    old.execute_batch(include_str!("v12.sql")).unwrap();
+    old.execute_batch(
+        "INSERT INTO accounts(id,name,kind) VALUES (1,'Bank','bank');
+         INSERT INTO scheduled_items(id,account_id,amount,payee,next_date,last_date)
+             VALUES (1,1,-500,'Rent','2026-01-01','2026-06-01');",
+    )
+    .unwrap();
+    old.pragma_update(None, "user_version", 12).unwrap();
+    let before = dump(&old);
+    let (db, _) = Db::open(&dir.file()).unwrap();
+    assert_eq!(dump(&Connection::open(dir.0.join("books.v12-backup.db")).unwrap()), before);
+    let mut s = db.scheduled_item(1).unwrap();
+    assert!(s.until.is_some() && !s.by_times);
+    s.by_times = true;
+    db.update_scheduled(1, &s.to_new()).unwrap();
+    assert!(db.scheduled_item(1).unwrap().by_times);
     assert_sound(&db, "opened");
 }
