@@ -15,6 +15,7 @@ are sums of postings.
 | *Opening balances* (`system = opening_balances`) | equity | any |
 | *Uncategorized* (`system = uncategorized`) | expense | any |
 | *Changes in value* (`system = market_value`, since format 11) | equity | any |
+| *Receivables* (`system = receivables`), *VAT payable* (`system = vat_payable`), with the first invoice issued | asset, liability | any |
 | accounts added by hand | that of the account above, or the one chosen | one; EUR by default |
 
 Triggers give each account and category its one row, whoever adds it. Income and expense accounts
@@ -117,7 +118,7 @@ was opened. It is read and changed as `opening_balance` of the account.
 `trial_balance` (up to a date) lists every balance with equal totals of debits and credits.
 `verify_ledger` checks each entry, posting and account and reports what is wrong; it changes nothing.
 
-## Migration from formats 2 to 12
+## Migration from formats 2 to 14
 
 The table `postings` (`ledger_postings` in format 7, `book_postings` in 8) becomes `journal_postings`, and `category_rules` becomes `transaction_rules`, with the same ids and
 order ([rules.md](rules.md)): a window of an older program that has the file open can neither
@@ -128,7 +129,8 @@ added where they are missing, and the dates of sides left alone put right, after
 ([reconcile.md](reconcile.md)), format 10 those of the envelopes ([envelopes.md](envelopes.md)), format 11 the values of
 investment accounts and *Changes in value* ([investments.md](investments.md)), format 12 the last date of a scheduled
 transaction (`scheduled_items.last_date`; none in an older file: it repeats for ever). Format 13 says whether that end was chosen as
-a number of times (`scheduled_items.end_by_times`; a date in an older file). Lines with an import hash on a card with
+a number of times (`scheduled_items.end_by_times`; a date in an older file). Format 14 adds the customers, items,
+quotes, invoices and credit notes ([invoices.md](invoices.md)). Lines with an import hash on a card with
 statements of format 4 are taken as rows of those statements.
 
 ## Migration from formats 0 and 1

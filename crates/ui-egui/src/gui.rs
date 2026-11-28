@@ -260,6 +260,8 @@ pub enum View {
     Ledger,
     /// The reconciliation of an account with its bank statement.
     Reconcile(i64),
+    /// Quotes, invoices, customers and items.
+    Sales,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -831,6 +833,8 @@ pub struct App {
     pub dash: Option<Dash>,
     /// The value of the investment account in view.
     pub values: crate::investments::ValuesState,
+    /// Quotes and invoices.
+    pub sales: crate::invoices::SalesState,
     /// The projected balances and the day they start from, made again when the data or the day
     /// changes; the error when they could not be made.
     pub forecasts: Option<(NaiveDate, std::result::Result<Vec<cashcraft_engine::forecast::Forecast>, String>)>,
@@ -1010,6 +1014,7 @@ impl App {
             rename_cat: None,
             dash: None,
             values: Default::default(),
+            sales: Default::default(),
             forecasts: None,
             forecast_account: None,
             report: None,
@@ -1042,6 +1047,7 @@ impl App {
                 "rules" | "regole" => View::Rules,
                 "scheduled" | "pianificati" => View::Scheduled,
                 "ledger" | "entry" | "journal" => View::Ledger,
+                "invoices" | "quotes" | "fatture" | "preventivi" | "invoice" | "quote" => View::Sales,
                 "reconcile" | "riconcilia" => first.map_or(View::Dashboard, View::Reconcile),
                 _ => View::Dashboard,
             };
@@ -1070,6 +1076,14 @@ impl App {
             }
             if v == "entry" {
                 app.open_entry();
+            }
+            if v == "invoice" || v == "quote" {
+                // The newest document of that kind, open.
+                let kind = cashcraft_engine::invoices::DocKind::from_code(&v);
+                let docs = or_report(app.db.documents(&Default::default()), &mut app.toast);
+                if let Some(d) = docs.iter().find(|d| Some(d.kind) == kind) {
+                    app.open_document(d.id);
+                }
             }
             app.sample_envelopes(&v);
             if v == "journal" {
@@ -1134,6 +1148,7 @@ impl App {
         }
         self.envelopes.stale = true;
         self.values.read = None;
+        self.sales.read = None;
     }
 
     pub fn reload_txs(&mut self) {
@@ -1477,6 +1492,7 @@ impl eframe::App for App {
                 View::Scheduled => self.scheduled_view(ui),
                 View::Ledger => self.ledger_view(ui),
                 View::Reconcile(a) => self.reconcile_view(ui, a),
+                View::Sales => self.sales_view(ui),
             },
         );
         self.dialogs(&ctx);

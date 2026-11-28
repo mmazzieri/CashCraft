@@ -46,6 +46,14 @@ credit card or a loan. Nothing else is foreseen: what is neither booked nor sche
 `delete_valuation` takes one away, `list_valuations` gives each investment account's `balance`, `invested`, `gain` and
 values. A gain is neither income nor spending, and the net worth counts the value ([investments.md](investments.md)).
 
+## Quotes and invoices
+
+`save_customer` and `save_item` add or change customers and items; `create_document` writes a quote or a draft invoice,
+`update_document` changes one that is not issued, `invoice_quote` makes an invoice of a quote, `issue_document` gives a
+draft invoice or credit note its number and posts its entry, `credit_note` writes a draft credit note for an issued
+invoice. `list_documents` and `get_document` read them. An issued invoice is never changed or deleted
+([invoices.md](invoices.md)).
+
 ## Statements
 
 `preview_csv` and `import_csv` read CSV, Excel 97, OFX and PDF ([import.md](import.md)). `problems` lists the

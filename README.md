@@ -34,6 +34,10 @@
 - **Investments**: write down what a fund or a portfolio is worth, as the platform shows it; the balance and the net
   worth follow the value, and the account shows what was put in and what it gained, never counted as income
   ([docs/investments.md](docs/investments.md)).
+- **Quotes and invoices**: customers, items and services, quotes with lines, discounts and taxes; a quote becomes an
+  invoice in one step, an invoice takes the next number of its series only when it is issued, so there are no gaps,
+  and an issued one is corrected with a credit note. Issuing posts what the customer owes, the income and the VAT
+  ([docs/invoices.md](docs/invoices.md)).
 - **Overview, reports and budgets**: income vs. spending by month, spending by category,
   net worth over time, monthly budgets per category with progress bars, or a zero-based budget with envelopes
   ([docs/envelopes.md](docs/envelopes.md)).
@@ -127,6 +131,9 @@ On macOS, drag CashCraft to Applications. Until a release is signed with a Devel
     cashcraft-cli tx edit 12 --tags "trip, work"    # tx show 12, tx list --tag trip
     cashcraft-cli ledger post -l "Main account=1500" -l "Taxes=500" -l "Salary=-2000" -p "Pay"
     cashcraft-cli ledger trial-balance
+    cashcraft-cli invoices customer --name "Studio Rossi"
+    cashcraft-cli invoices quote --customer "Studio Rossi" --line "Design|2|150|22|0|Salary" --line "@Hour|3"
+    cashcraft-cli invoices convert 1 --issue          # the quote becomes invoice 1/2026; invoices credit <id>
     cashcraft-cli tools                     # every operation, as in MCP
     cashcraft-cli call list_accounts '{}'   # any operation with JSON arguments
 

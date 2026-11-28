@@ -1,0 +1,126 @@
+use super::*;
+use crate::gui::View;
+use cashcraft_engine::i18n::{Lang, with_lang};
+
+/// Draws the screen as it is, twice, as a window would.
+fn draw(app: &mut App) {
+    let ctx = egui::Context::default();
+    for _ in 0..2 {
+        ctx.run_ui(Default::default(), |ui| app.sales_view(ui)).textures_delta.clear();
+    }
+}
+
+/// Runs a button of the form, as a click would.
+fn press(app: &mut App, a: Action) {
+    let ctx = egui::Context::default();
+    let mut a = Some(a);
+    ctx.run_ui(Default::default(), |ui| {
+        if let Some(a) = a.take() {
+            app.form_action(ui, a);
+        }
+    })
+    .textures_delta
+    .clear();
+}
+
+fn app_with_customer() -> App {
+    let db = Db::open_in_memory().unwrap();
+    db.save_customer(&Customer { name: "Studio Rossi".into(), ..Default::default() }).unwrap();
+    let mut app = App::new(db, None);
+    app.view = View::Sales;
+    app
+}
+
+/// What a form shows reads back as the document, in both languages.
+#[test]
+fn the_form_reads_back_what_it_shows() {
+    for l in [Lang::It, Lang::En] {
+        with_lang(l, || {
+            let app = app_with_customer();
+            let mut f = app.new_form(DocKind::Invoice, app.db.customers().unwrap().first().map(|c| c.id));
+            f.lines[0] = LineForm {
+                description: "Analysis".into(),
+                quantity: fmt_decimal(2500, QUANTITY_PLACES),
+                price: fmt_plain(123_456),
+                discount: fmt_decimal(1050, RATE_PLACES),
+                tax: "22".into(),
+                ..f.lines[0].clone()
+            };
+            let id = f.save(&app.db).unwrap();
+            let d = app.db.document(id).unwrap();
+            let again = DocForm::of(&d);
+            assert_eq!(again.read().unwrap(), f.read().unwrap());
+            assert_eq!(again.read().unwrap().lines[0].quantity, 2500);
+            assert!(d.lines[0].line.category_id.is_some(), "a new line takes an income category");
+        });
+    }
+}
+
+/// From the quote to the issued invoice with the buttons of the form; each screen is drawn on the way.
+#[test]
+fn a_quote_becomes_an_issued_invoice_with_the_buttons() {
+    let mut app = app_with_customer();
+    draw(&mut app);
+    for tab in Tab::ALL {
+        app.sales.tab = tab;
+        draw(&mut app);
+    }
+    let customer = app.db.customers().unwrap().first().map(|c| c.id);
+    let mut f = app.new_form(DocKind::Quote, customer);
+    f.lines[0].description = "Design".into();
+    f.lines[0].price = "100".into();
+    f.lines[0].tax = "22".into();
+    app.sales.form = Some(f);
+    draw(&mut app);
+    assert_eq!(app.sales.form.as_ref().unwrap().totals.total, 12_200, "the totals follow what is typed");
+    press(&mut app, Action::Save);
+    let quote = app.sales.form.as_ref().and_then(|f| f.id).unwrap();
+    press(&mut app, Action::Invoice);
+    let invoice = app.sales.form.clone().unwrap();
+    assert_eq!((invoice.kind, invoice.quote_id, invoice.status), (DocKind::Invoice, Some(quote), Status::Draft));
+    draw(&mut app);
+    // A wrong date stays in the form, with nothing issued.
+    app.sales.form.as_mut().unwrap().date = "32/13/2026".into();
+    press(&mut app, Action::Issue);
+    let f = app.sales.form.clone().unwrap();
+    assert!(!f.error.is_empty() && f.status == Status::Draft);
+    app.sales.form.as_mut().unwrap().date = fmt_date(db::today());
+    press(&mut app, Action::Issue);
+    let issued = app.sales.form.clone().unwrap();
+    assert_eq!((issued.status, issued.label.is_empty()), (Status::Issued, false));
+    assert!(issued.read_only());
+    draw(&mut app);
+    press(&mut app, Action::Credit);
+    let credit = app.sales.form.clone().unwrap();
+    assert_eq!((credit.kind, credit.invoice_id), (DocKind::CreditNote, issued.id));
+    draw(&mut app);
+    press(&mut app, Action::Delete);
+    assert!(app.sales.form.is_none());
+    assert_eq!(app.db.documents(&DocFilter::default()).unwrap().len(), 2);
+    assert!(app.db.verify_ledger().unwrap().problems.is_empty());
+}
+
+/// A file whose tables cannot be read says so, instead of showing no documents.
+#[test]
+fn a_failed_read_is_said() {
+    let mut app = app_with_customer();
+    app.db.conn.execute_batch("ALTER TABLE sale_documents RENAME TO gone").unwrap();
+    draw(&mut app);
+    assert!(matches!(app.sales.read, Some(Err(_))));
+}
+
+#[test]
+fn customers_and_items_are_saved_from_their_forms() {
+    let mut app = app_with_customer();
+    let item = ItemForm { name: "Hour".into(), price: "60".into(), tax: "22".into(), ..Default::default() };
+    let saved = item.read().unwrap();
+    assert_eq!((saved.unit_price, saved.tax_rate), (6_000, 2_200));
+    assert!(ItemForm { tax: "x".into(), ..item.clone() }.read().is_err());
+    app.db.save_sale_item(&saved).unwrap();
+    app.sales.tab = Tab::Items;
+    app.sales.item = Some(ItemForm::of(&app.db.find_sale_item("Hour").unwrap()));
+    draw(&mut app);
+    app.sales.tab = Tab::Customers;
+    app.sales.customer = Some(CustomerForm::default());
+    draw(&mut app);
+}

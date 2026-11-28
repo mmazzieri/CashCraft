@@ -4,6 +4,7 @@
 mod cli;
 mod data;
 mod mcp;
+mod sales;
 
 use cashcraft_engine::i18n::{Lang, META_KEY, set_lang, trf};
 use cashcraft_engine::store::{self, Home, Use};

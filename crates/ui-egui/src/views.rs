@@ -135,6 +135,9 @@ impl App {
                         if nav_item(ui, self.view == View::Scheduled, "📅", tr("Scheduled"), None).clicked() {
                             self.go(View::Scheduled);
                         }
+                        if nav_item(ui, self.view == View::Sales, "📋", tr("Quotes and invoices"), None).clicked() {
+                            self.go(View::Sales);
+                        }
                         ui.add_space(12.0);
                         small_caps(ui, tr("Organize"));
                         if nav_item(ui, self.view == View::Categories, "🏷", tr("Categories"), None).clicked() {
@@ -219,6 +222,9 @@ impl App {
             View::Rules => (tr("Automatic rules").into(), tr("They categorize imported transactions").into()),
             View::Scheduled => (tr("Scheduled").into(), tr("Recurring transactions and due dates").into()),
             View::Reconcile(a) => (tr("Reconcile").into(), self.account_name(a)),
+            View::Sales => {
+                (tr("Quotes and invoices").into(), tr("From the quote to the invoice, for your customers").into())
+            }
             View::Ledger => (
                 tr("Chart of accounts").into(),
                 tr("Double-entry ledger: every amount has a debit and a credit").into(),
