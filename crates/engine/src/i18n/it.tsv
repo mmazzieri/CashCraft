@@ -1388,3 +1388,4 @@ unit	unità di misura
 Document saved	Documento salvato
 the category of every line must be one of income	la categoria di ogni riga dev'essere di entrata
 at {rate}% the credit note takes back more than is left of invoice {id}: {net} before tax and {tax} of tax	al {rate}% la nota di credito storna più di quanto resta della fattura {id}: {net} di imponibile e {tax} di imposta
+in {category} the credit note takes back more than is left of invoice {id}: {net} before tax	in {category} la nota di credito storna più di quanto resta della fattura {id}: {net} di imponibile

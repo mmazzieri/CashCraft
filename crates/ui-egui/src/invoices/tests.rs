@@ -124,3 +124,20 @@ fn customers_and_items_are_saved_from_their_forms() {
     app.sales.customer = Some(CustomerForm::default());
     draw(&mut app);
 }
+
+/// An editor of customers or items holds what other computers write only while it is on screen.
+#[test]
+fn a_hidden_editor_lets_the_shared_file_go() {
+    let mut app = app_with_customer();
+    app.sales.tab = Tab::Customers;
+    app.sales.customer = Some(CustomerForm::default());
+    draw(&mut app);
+    assert!(app.sales.editing());
+    app.sales.tab = Tab::Quotes;
+    draw(&mut app);
+    assert!(!app.sales.editing());
+    app.sales.tab = Tab::Items;
+    app.sales.item = Some(ItemForm::default());
+    app.go(View::Reports);
+    assert!(!app.sales.editing());
+}

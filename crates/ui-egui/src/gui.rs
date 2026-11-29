@@ -1192,6 +1192,7 @@ impl App {
         if self.view != v {
             self.view = v;
             self.envelopes.leave();
+            self.sales.leave();
             self.selected = None;
             if matches!(v, View::Register(_)) {
                 self.reload_txs();

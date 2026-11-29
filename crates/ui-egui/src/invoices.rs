@@ -98,6 +98,22 @@ impl LineForm {
 }
 
 impl SalesState {
+    /// Closes the editors of customers and items, which hold what other computers write while they are open.
+    pub fn leave(&mut self) {
+        self.customer = None;
+        self.item = None;
+    }
+
+    /// Closes an editor of customers or items that is no longer on screen.
+    fn close_hidden(&mut self) {
+        if self.form.is_some() || self.tab != Tab::Customers {
+            self.customer = None;
+        }
+        if self.form.is_some() || self.tab != Tab::Items {
+            self.item = None;
+        }
+    }
+
     /// A form is open where something can be typed: what other computers write waits until it closes.
     pub fn editing(&self) -> bool {
         self.form.as_ref().is_some_and(|f| !f.read_only()) || self.customer.is_some() || self.item.is_some()
@@ -380,6 +396,7 @@ impl App {
                 self.sales.form = Some(self.new_form(DocKind::Invoice, customer));
             }
         });
+        self.sales.close_hidden();
         ui.add_space(10.0);
         if !self.sales.error.is_empty() {
             ui.label(RichText::new(&self.sales.error).color(pal().red));
@@ -702,6 +719,7 @@ impl App {
     }
 
     fn customers_tab(&mut self, ui: &mut Ui, customers: &[Customer]) {
+        let mut close = false;
         let mut save = false;
         let mut delete = None;
         ui.horizontal_top(|ui| {
@@ -750,6 +768,9 @@ impl App {
                         if primary_button(ui, tr("Save")).clicked() {
                             save = true;
                         }
+                        if ui.button(tr("Close")).clicked() {
+                            close = true;
+                        }
                         if c.id != 0 && ui.button(RichText::new(tr("🗑 Delete")).color(pal().red)).clicked() {
                             delete = Some(c.id);
                         }
@@ -757,6 +778,9 @@ impl App {
                 });
             }
         });
+        if close {
+            self.sales.customer = None;
+        }
         if save && let Some(f) = self.sales.customer.clone() {
             match self.db.save_customer(&f.customer) {
                 Ok(id) => {
@@ -788,6 +812,7 @@ impl App {
 
     fn items_tab(&mut self, ui: &mut Ui, items: &[Item]) {
         let cats = self.categories.clone();
+        let mut close = false;
         let mut save = false;
         let mut delete = None;
         ui.horizontal_top(|ui| {
@@ -838,6 +863,9 @@ impl App {
                         if primary_button(ui, tr("Save")).clicked() {
                             save = true;
                         }
+                        if ui.button(tr("Close")).clicked() {
+                            close = true;
+                        }
                         if f.id != 0 && ui.button(RichText::new(tr("🗑 Delete")).color(pal().red)).clicked() {
                             delete = Some(f.id);
                         }
@@ -845,6 +873,9 @@ impl App {
                 });
             }
         });
+        if close {
+            self.sales.item = None;
+        }
         if save && let Some(f) = self.sales.item.clone() {
             match f.read().and_then(|i| self.db.save_sale_item(&i)) {
                 Ok(id) => {

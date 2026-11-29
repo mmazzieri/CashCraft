@@ -282,9 +282,13 @@ pub struct CategoryTotal {
     pub category: String,
     pub is_income: bool,
     pub total: Cents,
-    /// The part of it in entries with several categories.
+    /// The part of it in entries with several categories, and in sales.
     #[serde(skip)]
     pub shared: Cents,
+    /// The part of `shared` that is income by the class of its posting: a sale stays income after its category
+    /// is deleted.
+    #[serde(skip)]
+    pub shared_income: Cents,
 }
 
 impl CategoryTotal {
@@ -295,8 +299,8 @@ impl CategoryTotal {
         let (mut income, mut expense): (Cents, Cents) = (0, 0);
         for t in totals {
             let own = t.total.checked_sub(t.shared).ok_or_else(ledger::too_big)?;
-            let class = t.is_income && t.category_id.is_some();
-            for (c, is_income) in [(own, own > 0), (t.shared, class)] {
+            let other = t.shared.checked_sub(t.shared_income).ok_or_else(ledger::too_big)?;
+            for (c, is_income) in [(own, own > 0), (t.shared_income, true), (other, false)] {
                 let side = if is_income { &mut income } else { &mut expense };
                 let c = if is_income { Some(c) } else { c.checked_neg() };
                 *side = c.and_then(|c| side.checked_add(c)).ok_or_else(ledger::too_big)?;
@@ -1289,20 +1293,21 @@ impl Db {
     pub fn category_totals(&self, from: NaiveDate, to: NaiveDate) -> Result<Vec<CategoryTotal>> {
         let cats: HashMap<i64, Category> = self.categories()?.into_iter().map(|c| (c.id, c)).collect();
         let mut st = self.conn.prepare(&format!(
-            "{COUNTED} SELECT c.category_id, -SUM(c.amount), -COALESCE(SUM(CASE WHEN c.n>1 OR c.sale THEN c.amount END),0)
+            "{COUNTED} SELECT c.category_id, -SUM(c.amount), -COALESCE(SUM(CASE WHEN c.n>1 OR c.sale THEN c.amount END),0),
+                    -COALESCE(SUM(CASE WHEN c.sale OR c.n>1 AND c.class='income' THEN c.amount END),0)
                  FROM counted c GROUP BY c.category_id"
         ))?;
         let rows = st.query_map(params![d2s(from), d2s(to)], |r| {
-            Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?))
+            Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (cid, total, shared) = row?;
+            let (cid, total, shared, shared_income) = row?;
             let (name, is_income) = match cid.and_then(|c| cats.get(&c)) {
                 Some(c) => (c.path.clone(), c.is_income),
                 None => (tr("Uncategorized").to_string(), total > 0),
             };
-            out.push(CategoryTotal { category_id: cid, category: name, is_income, total, shared });
+            out.push(CategoryTotal { category_id: cid, category: name, is_income, total, shared, shared_income });
         }
         out.sort_by_key(|c| c.total);
         Ok(out)

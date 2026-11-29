@@ -267,8 +267,18 @@ pub struct Totals {
 struct Left {
     total: Cents,
     by_rate: BTreeMap<i64, (Cents, Cents)>,
-    /// Before tax, on lines whose category was deleted.
-    uncategorized: Cents,
+    /// Before tax, by category; `None` holds the lines whose category was deleted.
+    by_category: BTreeMap<Option<i64>, Cents>,
+}
+
+/// What lines have before tax, by category.
+fn net_by_category(lines: &[DocLine]) -> Result<BTreeMap<Option<i64>, Cents>> {
+    let mut sums: BTreeMap<Option<i64>, i128> = BTreeMap::new();
+    for l in lines {
+        let slot = sums.entry(l.category_id).or_default();
+        *slot = slot.checked_add(i128::from(line_net(l)?)).ok_or_else(too_big)?;
+    }
+    sums.into_iter().map(|(c, n)| Ok((c, as_cents(n)?))).collect()
 }
 
 /// Whether a credited amount lies between nothing and what is left, on the side of what is left: it neither takes back
@@ -1067,23 +1077,18 @@ impl Db {
 
     /// What an invoice still has that credit notes can take back: in all, and before tax and in tax at each rate.
     fn credit_left(&self, inv: &Document) -> Result<Left> {
-        let uncategorized = |lines: &[DocLine]| -> Result<Cents> {
-            let n: i128 = lines
-                .iter()
-                .filter(|l| l.category_id.is_none())
-                .map(|l| line_net(l).map(i128::from))
-                .sum::<Result<_>>()?;
-            as_cents(n)
-        };
         let all: Vec<DocLine> = inv.lines.iter().map(|l| l.line.clone()).collect();
-        let mut left = Left { total: inv.totals.total, by_rate: BTreeMap::new(), uncategorized: uncategorized(&all)? };
+        let mut left = Left { total: inv.totals.total, by_rate: BTreeMap::new(), by_category: net_by_category(&all)? };
         for t in &inv.totals.taxes {
             left.by_rate.insert(t.tax_rate, (t.net, t.tax));
         }
         for id in &inv.credit_note_ids {
             if self.head(*id)?.status == Status::Issued {
                 let lines = self.doc_lines(*id)?;
-                left.uncategorized = left.uncategorized.checked_sub(uncategorized(&lines)?).ok_or_else(too_big)?;
+                for (c, n) in net_by_category(&lines)? {
+                    let slot = left.by_category.entry(c).or_default();
+                    *slot = slot.checked_sub(n).ok_or_else(too_big)?;
+                }
                 let t = totals(&lines)?;
                 left.total = left.total.checked_sub(t.total).ok_or_else(too_big)?;
                 for x in &t.taxes {
@@ -1121,8 +1126,6 @@ impl Db {
             }
             // A line without a category is allowed only to take back, up to its amount, what an invoice had in a
             // category that was deleted, whose posting is now on *Uncategorized*.
-            let uncategorized: i128 =
-                lines.iter().filter(|l| l.category_id.is_none()).map(|l| line_net(l).map(i128::from)).sum::<Result<_>>()?;
             let mut uncategorized_left: Cents = 0;
             if h.kind == DocKind::CreditNote {
                 let inv_id = h.invoice_id.ok_or_else(|| anyhow!(tr("a credit note corrects an issued invoice")))?;
@@ -1134,7 +1137,7 @@ impl Db {
                     bail!(tr("a credit note cannot come before its invoice"));
                 }
                 let left = self.credit_left(&inv)?;
-                uncategorized_left = left.uncategorized;
+                uncategorized_left = left.by_category.get(&None).copied().unwrap_or_default();
                 if t.total > left.total {
                     bail!(trf(
                         "the credit note is {total}, but only {left} of invoice {id} is left to credit",
@@ -1159,10 +1162,27 @@ impl Db {
                         ));
                     }
                 }
+                // Each category takes back no more than the invoice still has in it, so that a credit note cannot
+                // move income from one category to another.
+                for (c, net) in net_by_category(&lines)? {
+                    let have = left.by_category.get(&c).copied().unwrap_or_default();
+                    if c.is_some() && !within(net, have) {
+                        let category = self.document(id)?.lines.into_iter().find(|l| l.line.category_id == c);
+                        bail!(trf(
+                            "in {category} the credit note takes back more than is left of invoice {id}: {net} before tax",
+                            &[
+                                ("category", &category.map(|l| l.category).unwrap_or_default()),
+                                ("id", &inv.label),
+                                ("net", &crate::money::fmt_eur(have))
+                            ]
+                        ));
+                    }
+                    if c.is_none() && uncategorized_left != 0 && !within(net, uncategorized_left) {
+                        bail!(tr("every line needs a category before it is issued: it says where the income goes"));
+                    }
+                }
             }
-            if lines.iter().any(|l| l.category_id.is_none())
-                && (uncategorized_left == 0 || !within(as_cents(uncategorized)?, uncategorized_left))
-            {
+            if lines.iter().any(|l| l.category_id.is_none()) && uncategorized_left == 0 {
                 bail!(tr("every line needs a category before it is issued: it says where the income goes"));
             }
             for l in &lines {

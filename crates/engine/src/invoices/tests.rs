@@ -44,7 +44,14 @@ fn draft(customer: i64, date: &str, lines: Vec<DocLine>) -> DocDraft {
 }
 
 fn balance_of(db: &Db, system: &str) -> Cents {
-    let id = db.system_ledger(system).unwrap();
+    balance_of_ledger(db, db.system_ledger(system).unwrap())
+}
+
+fn balance_of_category(db: &Db, category: i64) -> Cents {
+    balance_of_ledger(db, db.category_ledger(Some(category)).unwrap())
+}
+
+fn balance_of_ledger(db: &Db, id: i64) -> Cents {
     db.ledger_accounts().unwrap().into_iter().find(|a| a.id == id).unwrap().balances.iter().map(|b| b.amount).sum()
 }
 
@@ -454,4 +461,26 @@ fn an_invoice_stays_income_when_its_category_goes() {
     db.delete_category(category).unwrap();
     let months = db.monthly_totals(1, day("2026-02-28")).unwrap();
     assert_eq!(months.iter().map(|m| (m.income, m.expense)).collect::<Vec<_>>(), [(10000, 0)]);
+    // The report by category says the same.
+    let totals = db.category_totals(day("2026-02-01"), day("2026-02-28")).unwrap();
+    assert_eq!(crate::db::CategoryTotal::income_and_expense(&totals).unwrap(), (10000, 0));
+}
+
+#[test]
+fn a_credit_note_takes_back_each_category_as_it_was_invoiced() {
+    let (db, customer, a) = books();
+    let b = db.insert_category("Training", None, true).unwrap();
+    let lines =
+        vec![line("Advice", "1", 10000, "0"), DocLine { category_id: Some(b), ..line("Course", "1", 90000, "0") }];
+    let id = db.create_invoice(&draft(customer, "2026-02-01", lines.clone())).unwrap();
+    db.issue_document(id).unwrap();
+    let credit = db.credit_note_for(id, day("2026-02-10")).unwrap();
+    // The whole amount in one category would leave one with too much income and the other below nothing.
+    db.update_document(credit, &draft(customer, "2026-02-10", vec![line("Advice", "1", 100000, "0")])).unwrap();
+    assert!(db.issue_document(credit).is_err());
+    db.update_document(credit, &draft(customer, "2026-02-10", lines)).unwrap();
+    db.issue_document(credit).unwrap();
+    let in_category = |c: i64| balance_of_category(&db, c);
+    assert_eq!((in_category(a), in_category(b), balance_of(&db, RECEIVABLES)), (0, 0, 0));
+    assert_sound(&db, "by category");
 }
