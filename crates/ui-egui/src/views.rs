@@ -600,7 +600,8 @@ impl App {
             Some(_) if avail.x < 1240.0 => 78.0,
             Some(_) => 44.0,
         };
-        let table_h = (avail.y - bottom_bar).max(120.0);
+        let chart = if account.is_some() { crate::investments::balance_chart_height(self.balances_open) } else { 0.0 };
+        let table_h = (avail.y - bottom_bar - chart).max(120.0);
         let mut open_edit: Option<Transaction> = None;
         let mut toggle_cleared: Option<(i64, bool)> = None;
         let mut delete: Option<Transaction> = None;
@@ -847,6 +848,9 @@ impl App {
             });
         }
 
+        if let Some(id) = account {
+            self.balance_chart(ui, id);
+        }
         if want_import {
             self.open_import(None);
         }
@@ -994,6 +998,8 @@ impl App {
                 ui.add_space(6.0);
                 line_chart(ui, &r.net_worth, 200.0);
             });
+            ui.add_space(gap);
+            self.report_balance(ui);
             ui.add_space(gap);
             card(ui, |ui| {
                 ui.set_width(ui.available_width());

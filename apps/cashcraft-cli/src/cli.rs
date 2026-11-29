@@ -756,6 +756,14 @@ pub enum ReportCmd {
         #[arg(long, default_value_t = 12)]
         months: u32,
     },
+    /// Balance of one account at the end of each month
+    Account {
+        /// Account: numeric id or name
+        account: String,
+        /// How many months; 0: every month since the first transaction
+        #[arg(long, default_value_t = 12)]
+        months: u32,
+    },
 }
 
 #[derive(Args, Debug)]
@@ -1298,6 +1306,9 @@ pub fn run(db: &Db, guard: &Guard, cmd: Cmd, as_json: bool) -> Result<()> {
             }
             ReportCmd::Monthly { months } => ("monthly_summary", args(&[("months", v(months))])),
             ReportCmd::Networth { months } => ("net_worth", args(&[("months", v(months))])),
+            ReportCmd::Account { account, months } => {
+                ("account_history", args(&[("account", v(account)), ("months", v(months))]))
+            }
         },
         Cmd::Scheduled(c) => match c {
             SchedCmd::List => ("list_scheduled", json!({})),
@@ -2083,6 +2094,18 @@ fn print_human(tool: &str, r: &Value) {
                 println!("{:<9} {:>16}", st(field(&m, "month")), eur(field(&m, "net_worth")));
             }
             println!("{}", trf("Current net worth: {amount}", &[("amount", &eur(field(r, "net_worth")))]));
+        }
+        "account_history" => {
+            for m in arr("history") {
+                println!("{:<9} {:>16}", st(field(&m, "month")), eur(field(&m, "balance")));
+            }
+            println!(
+                "{}",
+                trf(
+                    "Current balance of {account}: {amount}",
+                    &[("account", &st(field(r, "account"))), ("amount", &eur(field(r, "balance")))]
+                )
+            );
         }
         "budget_status" => {
             println!("{}", trf("Budget of {month}", &[("month", &st(field(r, "month")))]));

@@ -218,4 +218,60 @@ mod tests {
         let today: i64 = accounts.iter().map(|a| a.balance).sum();
         assert_eq!(db.net_worth(None).unwrap(), today);
     }
+
+    /// A transfer whose sides are on different days counts each side in the month of its own day, as the register
+    /// does: the bank's month ends without what reaches the card in the next one.
+    #[test]
+    fn a_side_of_a_transfer_counts_in_the_month_of_its_own_day() {
+        let db = Db::open_in_memory().unwrap();
+        let bank = db.add_account("Bank", AccountKind::Bank, "EUR", 100_000, "").unwrap();
+        let card = db.add_account("Card", AccountKind::CreditCard, "EUR", 0, "").unwrap();
+        let day = |m, d| NaiveDate::from_ymd_opt(2026, m, d).unwrap();
+        let out = NewTx { account_id: bank, date: day(1, 31), amount: -30_000, ..Default::default() };
+        let out = db.add_transaction(&out).unwrap().unwrap();
+        let into = NewTx { account_id: card, date: day(2, 2), amount: 30_000, ..Default::default() };
+        let into = db.add_transaction(&into).unwrap().unwrap();
+        db.turn_into_transfer(out, card, crate::transfers::OtherSide::Join(into)).unwrap();
+        let card_history = db.balance_history(card, Some(2), day(2, 28)).unwrap();
+        assert_eq!(card_history.first().map(|m| m.1), Some(0), "the card has nothing yet at the end of January");
+        assert_eq!(card_history.last().map(|m| m.1), Some(30_000));
+        let bank_history = db.balance_history(bank, Some(2), day(2, 28)).unwrap();
+        let worth = db.net_worth_history(2, day(2, 28)).unwrap();
+        for ((b, c), (month, w)) in bank_history.iter().zip(&card_history).zip(&worth) {
+            assert_eq!(b.1 + c.1, *w, "{month}");
+        }
+        assert_ne!(worth.first().map(|m| m.1), worth.last().map(|m| m.1), "the money is between the two in January");
+    }
+
+    /// Month by month, the balances of the accounts add up to the net worth, and an account ends on its balance.
+    #[test]
+    fn the_balances_of_the_accounts_by_month_add_up_to_the_net_worth() {
+        let db = Db::open_in_memory().unwrap();
+        seed(&db).unwrap();
+        let today = db::today();
+        let accounts = db.accounts(true).unwrap();
+        let worth = db.net_worth_history(12, today).unwrap();
+        let each: Vec<_> = accounts.iter().map(|a| db.balance_history(a.id, Some(12), today).unwrap()).collect();
+        for (i, (month, total)) in worth.iter().enumerate() {
+            let sum: i64 = each.iter().map(|h| h[i].1).sum();
+            assert_eq!(sum, *total, "{month}");
+        }
+        for (a, h) in accounts.iter().zip(&each) {
+            assert_eq!(h.last().map(|m| m.1), Some(a.balance), "{}", a.name);
+        }
+        assert!(
+            each.iter().any(|h| h.first().map(|m| m.1) != h.last().map(|m| m.1)),
+            "the balances change over the year"
+        );
+        // Every month since the first: it opens with a posting, and its last twelve months are the ones above.
+        for (a, h) in accounts.iter().zip(&each) {
+            let all = db.balance_history(a.id, None, today).unwrap();
+            assert_ne!(all[0].1, 0, "{}: its first month has a posting", a.name);
+            if all.len() >= 12 {
+                assert_eq!(&all[all.len() - 12..], h.as_slice(), "{}", a.name);
+            } else {
+                assert_eq!(all.as_slice(), &h[12 - all.len()..], "{}", a.name);
+            }
+        }
+    }
 }
