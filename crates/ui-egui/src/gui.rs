@@ -835,6 +835,15 @@ pub struct App {
     pub values: crate::investments::ValuesState,
     /// Quotes and invoices.
     pub sales: crate::invoices::SalesState,
+    /// The balance by month of the account charted, read when its chart is shown and again when the account, the span,
+    /// the day or the data change.
+    pub balances: Option<(crate::investments::BalancesKey, crate::investments::Balances)>,
+    /// The chart below the register is open.
+    pub balances_open: bool,
+    /// How far back the charts of a balance go.
+    pub balance_span: crate::investments::Span,
+    /// The account whose balance the reports chart.
+    pub report_account: Option<i64>,
     /// The projected balances and the day they start from, made again when the data or the day
     /// changes; the error when they could not be made.
     pub forecasts: Option<(NaiveDate, std::result::Result<Vec<cashcraft_engine::forecast::Forecast>, String>)>,
@@ -1015,6 +1024,10 @@ impl App {
             dash: None,
             values: Default::default(),
             sales: Default::default(),
+            balances: None,
+            balances_open: true,
+            balance_span: Default::default(),
+            report_account: None,
             forecasts: None,
             forecast_account: None,
             report: None,
@@ -1040,6 +1053,10 @@ impl App {
             let first = app.accounts.first().map(|a| a.id);
             app.view = match v.as_str() {
                 "register" | "movimenti" | "selected" | "transfer" | "new" | "nuovo" => View::Register(first),
+                "balances" | "saldi" => {
+                    app.balances_open = true;
+                    View::Register(first)
+                }
                 "all" | "tutti" => View::Register(None),
                 "reports" | "report" => View::Reports,
                 "budget" | "envelopes" | "buste" => View::Budget,
@@ -1149,6 +1166,7 @@ impl App {
         self.envelopes.stale = true;
         self.values.read = None;
         self.sales.read = None;
+        self.balances = None;
     }
 
     pub fn reload_txs(&mut self) {
@@ -1704,6 +1722,23 @@ fn month_label(m: &str) -> String {
     NaiveDate::parse_from_str(&format!("{m}-01"), "%Y-%m-%d").map(|d| month_short(d.month())).unwrap_or_default()
 }
 
+/// The month with the last two digits of its year, for a chart of more than one year.
+fn month_year_label(m: &str) -> String {
+    NaiveDate::parse_from_str(&format!("{m}-01"), "%Y-%m-%d")
+        .map(|d| format!("{} {:02}", month_short(d.month()), d.year().rem_euclid(100)))
+        .unwrap_or_default()
+}
+
+/// Every how many points a label of the time axis is written, so that labels `label_w` wide never overlap
+/// on a line `width` wide that holds `n` points.
+pub fn label_step(n: usize, width: f32, label_w: f32) -> usize {
+    if n <= 1 || width <= 0.0 {
+        return 1;
+    }
+    let gap = width / (n - 1) as f32;
+    ((label_w / gap).ceil() as usize).clamp(1, n)
+}
+
 /// Barre affiancate entrate/uscite per mese.
 pub fn bars_chart(ui: &mut Ui, data: &[db::MonthTotal], height: f32) {
     let w = ui.available_width();
@@ -1860,22 +1895,33 @@ pub fn line_chart(ui: &mut Ui, data: &[(String, Cents)], height: f32) {
         p.add(egui::Shape::convex_polygon(quad, pal().accent.gamma_multiply(0.11), Stroke::NONE));
     }
     p.line(pts.clone(), Stroke::new(2.5, pal().accent));
-    for (pt, (m, _)) in pts.iter().zip(data) {
-        p.circle_filled(*pt, 3.0, pal().accent);
-        p.text(
-            Pos2::new(pt.x, plot.bottom() + 11.0),
-            Align2::CENTER_CENTER,
-            month_label(m),
-            FontId::proportional(11.0),
-            pal().muted,
-        );
+    // Over more than a year a month needs its year; the labels are thinned out so that they never overlap.
+    let years = data.first().zip(data.last()).is_some_and(|(a, b)| a.0.get(..4) != b.0.get(..4));
+    let label = |m: &str| if years { month_year_label(m) } else { month_label(m) };
+    let step = label_step(n, plot.width(), if years { 52.0 } else { 34.0 });
+    let dots = n <= 1 || plot.width() / (n - 1) as f32 >= 8.0;
+    for (i, (pt, (m, _))) in pts.iter().zip(data).enumerate() {
+        if dots {
+            p.circle_filled(*pt, 3.0, pal().accent);
+        }
+        if i % step == 0 {
+            p.text(
+                Pos2::new(pt.x, plot.bottom() + 11.0),
+                Align2::CENTER_CENTER,
+                label(m),
+                FontId::proportional(11.0),
+                pal().muted,
+            );
+        }
     }
     if let Some(h) = resp.hover_pos()
-        && let Some((pt, (_, v))) =
+        && let Some((pt, (m, v))) =
             pts.iter().zip(data).min_by(|(a, _), (b, _)| (a.x - h.x).abs().total_cmp(&(b.x - h.x).abs()))
     {
+        // Every point keeps its month where the axis has no label for it.
+        let text = if step > 1 { format!("{}: {}", label(m), fmt_eur(*v)) } else { fmt_eur(*v) };
         p.circle_stroke(*pt, 6.0, Stroke::new(2.0, pal().accent));
-        p.text(*pt - Vec2::new(0.0, 12.0), Align2::CENTER_BOTTOM, fmt_eur(*v), FontId::proportional(12.0), pal().text);
+        p.text(*pt - Vec2::new(0.0, 12.0), Align2::CENTER_BOTTOM, text, FontId::proportional(12.0), pal().text);
     }
 }
 
