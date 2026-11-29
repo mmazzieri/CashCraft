@@ -47,7 +47,7 @@ impl App {
                 });
                 ui.add_space(12.0);
                 // The settings at the bottom take the room they took in the frame before.
-                let bottom_id = egui::Id::new("sidebar_bottom_height");
+                let bottom_id = egui::Id::unique("sidebar_bottom_height");
                 let bottom = ui.ctx().data(|d| d.get_temp::<f32>(bottom_id)).unwrap_or(112.0);
                 let list_h = (ui.available_height() - bottom - 8.0).max(100.0);
                 egui::ScrollArea::vertical()
