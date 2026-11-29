@@ -324,7 +324,7 @@ pub fn print(tool: &str, r: &Value) -> bool {
             }
         }
         "get_document" | "create_document" | "update_document" | "set_quote_status" | "invoice_quote"
-        | "issue_document" | "credit_note" => {
+        | "duplicate_document" | "issue_document" | "credit_note" => {
             print_document(field(r, "document"));
             if let Some(m) = r.get("message").filter(|m| m.is_string()) {
                 println!("{}", st(m));
