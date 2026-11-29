@@ -10,7 +10,7 @@ use cashcraft_engine::store::{
     self, Differences, Hold, Home, Kept, Opened, Presence, RENEW, Report, Service, Shared, Status, Use,
 };
 use cashcraft_engine::{db, demo};
-use egui::{Color32, Id, RichText, Ui};
+use egui::{Color32, Id, Key, Modifiers, RichText, Ui};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -434,6 +434,44 @@ impl App {
             if !others.is_empty() {
                 small(ui, trf("Also open on {computer}", &[("computer", &others)]), pal().amber);
             }
+        }
+    }
+
+    /// The data file in the sidebar: its name, and the window that opens another one or keeps it in a synced
+    /// folder. Bottom-up, so drawn above the updates.
+    pub(crate) fn file_setting(&mut self, ui: &mut Ui) {
+        if self.file.home.is_none() {
+            return;
+        }
+        let path = match (&self.file.shared, &self.db.path) {
+            (Some(s), _) => s.path().to_path_buf(),
+            (None, Some(p)) => p.clone(),
+            (None, None) => self.file.path.clone(),
+        };
+        let name = match (&self.file.shared, &self.db.path) {
+            (None, None) => tr("trial data in memory").to_string(),
+            _ => path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        };
+        let mut open = false;
+        ui.horizontal(|ui| {
+            crate::views::setting_label(ui, tr("Data file"));
+            let text = format!("🗁 {}", tail(&name, 18));
+            let keys = if cfg!(target_os = "macos") { "⌘O" } else { "Ctrl+O" };
+            let hover = format!("{}\n{} ({keys})", path.display(), tr("Open another file, synced folders…"));
+            open = ui.button(text).on_hover_text(hover).clicked();
+        });
+        if open && self.dialog.is_none() {
+            self.open_file_window();
+        }
+    }
+
+    /// Ctrl+O (⌘O on the Mac) opens the window of the data file, unless a form is open.
+    pub(crate) fn file_shortcut(&mut self, ui: &mut Ui) {
+        if self.dialog.is_some() || self.file.window.is_some() || self.file.home.is_none() {
+            return;
+        }
+        if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::O)) {
+            self.open_file_window();
         }
     }
 
@@ -936,6 +974,32 @@ mod tests {
         other.sync().unwrap();
         assert!(has(&two, "last"));
         assert!(p.names().iter().all(|n| n.ends_with(".db")), "{:?}", p.names());
+    }
+
+    #[test]
+    fn ctrl_o_opens_the_data_file_window_but_not_over_a_form() {
+        let p = Place::new("ctrl-o");
+        let ctx = egui::Context::default();
+        let home = p.home("one");
+        let o = open(&home, &p.file(), Use::Direct, false).unwrap();
+        let mut app = App::of(o, home, p.file(), Use::Direct, &ctx);
+        let press = |app: &mut App| {
+            let key = egui::Event::Key {
+                key: Key::O,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::COMMAND,
+            };
+            let input = egui::RawInput { events: vec![key], ..Default::default() };
+            ctx.run_ui(input, |ui| app.file_shortcut(ui)).textures_delta.clear();
+        };
+        app.dialog = Some(Dialog::Tx(TxForm::default()));
+        press(&mut app);
+        assert!(app.file.window.is_none(), "a form that is open keeps the keys");
+        app.dialog = None;
+        press(&mut app);
+        assert!(app.file.window.is_some());
     }
 
     #[test]

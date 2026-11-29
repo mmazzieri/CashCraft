@@ -35,10 +35,21 @@ impl App {
                 ui.horizontal(|ui| {
                     let logo = app_logo(ui.ctx());
                     ui.add(egui::Image::new((logo.id(), Vec2::splat(30.0))));
-                    ui.label(RichText::new("CashCraft").size(19.0).strong().color(pal().text));
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        ui.label(RichText::new("CashCraft").size(19.0).strong().color(pal().text));
+                        ui.label(
+                            RichText::new(trf("Version {version}", &[("version", &env!("CARGO_PKG_VERSION"))]))
+                                .size(11.0)
+                                .color(pal().muted),
+                        );
+                    });
                 });
                 ui.add_space(12.0);
-                let list_h = (ui.available_height() - 112.0).max(100.0);
+                // The settings at the bottom take the room they took in the frame before.
+                let bottom_id = egui::Id::new("sidebar_bottom_height");
+                let bottom = ui.ctx().data(|d| d.get_temp::<f32>(bottom_id)).unwrap_or(112.0);
+                let list_h = (ui.available_height() - bottom - 8.0).max(100.0);
                 egui::ScrollArea::vertical()
                     .id_salt("sidebar_scroll")
                     .auto_shrink([false, false])
@@ -150,7 +161,8 @@ impl App {
                             self.go(View::Ledger);
                         }
                     });
-                ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+                let bottom_used = ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+                    let top = ui.max_rect().bottom();
                     let total = self.net_worth;
                     ui.label(RichText::new(fmt_eur(total)).size(21.0).strong().color(if total < 0 {
                         pal().red
@@ -182,13 +194,17 @@ impl App {
                         });
                     });
                     self.updates_setting(ui);
+                    self.file_setting(ui);
                     if chosen != self.language {
                         self.choose_language(ui, chosen);
                     }
                     if theme != self.theme {
                         self.choose_theme(ui, theme);
                     }
+                    top - ui.min_rect().top()
                 });
+                let used = bottom_used.inner;
+                ui.ctx().data_mut(|d| d.insert_temp(bottom_id, used));
             });
     }
 
