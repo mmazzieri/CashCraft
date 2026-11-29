@@ -51,7 +51,8 @@ values. A gain is neither income nor spending, and the net worth counts the valu
 `save_customer` and `save_item` add or change customers and items; `create_document` writes a quote or a draft invoice,
 `update_document` changes one that is not issued, `invoice_quote` makes an invoice of a quote, `issue_document` gives a
 draft invoice or credit note its number and posts its entry, `credit_note` writes a draft credit note for an issued
-invoice. `list_documents` and `get_document` read them. An issued invoice is never changed or deleted
+invoice. `import_einvoices` brings in the invoices of an electronic invoice file (XML or a ZIP of them) from the read
+root, with `dry_run` to see first what it would write. `list_documents` and `get_document` read them. An issued invoice is never changed or deleted
 ([invoices.md](invoices.md)).
 
 ## Statements

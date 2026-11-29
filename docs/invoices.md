@@ -59,6 +59,26 @@ numbered at once and a draft; an invoice becomes a draft invoice, with no number
 to nothing, and a due date keeps its distance from the date. A credit note is not copied: it belongs to its invoice. In
 the window, a document that can still change is saved before it is copied.
 
+### Invoices sent through an invoicing service
+
+Invoices written and sent elsewhere are brought in from their electronic invoice files (FatturaPA 1.2, the XML that
+an invoicing service exports): **Import electronic invoices…** in the Invoices tab, `import_einvoices`, or
+`cashcraft-cli invoices import <file> --category <income category> [--fund-category <category>] [--dry-run]`. The file
+is one invoice in XML or a ZIP of them, as the service exports a selection; signed files (`.p7m`) are refused, since
+their XML is wrapped in the signature.
+
+Each invoice is issued in the books with the number, series, date, customer and lines it has: `FPR 3/26` is number 3 of
+series `FPR` in 2026, shown as *3/FPR/2026*. A customer is found by VAT number, then tax code, then name, and added
+when there is none. The pension fund contribution (`DatiCassaPrevidenziale`, such as the 4% of the engineers' and
+architects' fund) becomes a line of its own, in the fees' category or in the one chosen for it. Due dates come from the
+payment terms.
+
+The import is all or nothing, and shown before it is written. An invoice already in the books with the same number and
+total is left as it is, so the same file can be imported again; with another total it is an error. The numbers of a
+series must follow on from the last one in the books, so the invoices are imported in order and none is skipped.
+Credit notes (TD04), invoices with a withholding tax, other document types and currencies other than the euro are
+refused with their reason: they are not imported yet.
+
 ## In the books
 
 Issuing an invoice posts one entry on its date, with the customer as payee and *Invoice 1/2026* as notes:
@@ -85,4 +105,4 @@ of the ledger; names of at most 200 characters and other texts of at most 4000. 
 
 `list_customers`, `save_customer`, `delete_customer`, `list_items`, `save_item`, `delete_item`, `list_documents`,
 `get_document`, `create_document`, `update_document`, `delete_document`, `set_quote_status`, `invoice_quote`, `duplicate_document`,
-`issue_document`, `credit_note`. Amounts come out in euros; quantities and rates as exact decimal text (`"2.5"`, `"22"`).
+`issue_document`, `credit_note`, `import_einvoices` (`path`, `category`, `fund_category`, `dry_run`). Amounts come out in euros; quantities and rates as exact decimal text (`"2.5"`, `"22"`).

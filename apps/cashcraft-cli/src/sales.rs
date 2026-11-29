@@ -53,6 +53,20 @@ pub enum SalesCmd {
     },
     /// Issue a draft invoice or credit note: it takes its number and its entry is posted
     Issue { id: i64 },
+    /// Write into the books the invoices of an invoicing service's export: a FatturaPA .xml or a .zip of them
+    #[command(alias = "importa")]
+    Import {
+        path: String,
+        /// Income category of the lines
+        #[arg(long)]
+        category: String,
+        /// Income category of the pension fund contribution (default: that of the lines)
+        #[arg(long)]
+        fund_category: Option<String>,
+        /// Check and show what would be written, writing nothing
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Write a draft credit note for an issued invoice
     Credit {
         id: i64,
@@ -174,6 +188,15 @@ pub fn call_of(c: SalesCmd) -> (&'static str, Value) {
         }
         SalesCmd::Duplicate { id, date } => ("duplicate_document", args(&[("id", v(id)), ("date", o(&date))])),
         SalesCmd::Issue { id } => ("issue_document", json!({"id": id})),
+        SalesCmd::Import { path, category, fund_category, dry_run } => (
+            "import_einvoices",
+            args(&[
+                ("path", v(path)),
+                ("category", v(category)),
+                ("fund_category", o(&fund_category)),
+                ("dry_run", v(dry_run)),
+            ]),
+        ),
         SalesCmd::Credit { id, date } => ("credit_note", args(&[("id", v(id)), ("date", o(&date))])),
         SalesCmd::Customers => ("list_customers", json!({})),
         SalesCmd::Customer(c) => (
@@ -322,6 +345,19 @@ pub fn print(tool: &str, r: &Value) -> bool {
                     st(field(&i, "category"))
                 );
             }
+        }
+        "import_einvoices" => {
+            for i in arr("invoices") {
+                println!(
+                    "{:<14} {}  {:<32} {:>12}  {}",
+                    st(field(&i, "number_text")),
+                    st(field(&i, "date")),
+                    cut(&st(field(&i, "customer")), 32),
+                    eur(field(&i, "total")),
+                    if st(field(&i, "outcome")) == "present" { tr("in the books already") } else { "" }
+                );
+            }
+            println!("{}", st(field(r, "message")));
         }
         "get_document" | "create_document" | "update_document" | "set_quote_status" | "invoice_quote"
         | "duplicate_document" | "issue_document" | "credit_note" => {

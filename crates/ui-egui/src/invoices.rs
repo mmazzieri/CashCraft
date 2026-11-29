@@ -4,7 +4,8 @@
 use crate::gui::{App, card, category_combo, error_text, pal, primary_button, small_caps};
 use anyhow::{Result, anyhow};
 use cashcraft_engine::db::{self, Category, Db};
-use cashcraft_engine::i18n::{tr, trf};
+use cashcraft_engine::einvoice::{self, EInvoice, ImportedInvoice};
+use cashcraft_engine::i18n::{tr, trf, trn};
 use cashcraft_engine::invoices::{
     Customer, DocDraft, DocFilter, DocKind, DocLine, DocSummary, Document, Item, QUANTITY_PLACES, RATE_PLACES, Status,
     Totals, fmt_decimal, line_net, parse_decimal, totals,
@@ -102,6 +103,7 @@ impl SalesState {
     pub fn leave(&mut self) {
         self.customer = None;
         self.item = None;
+        self.import = None;
     }
 
     /// Closes an editor of customers or items that is no longer on screen.
@@ -111,6 +113,9 @@ impl SalesState {
         }
         if self.form.is_some() || self.tab != Tab::Items {
             self.item = None;
+        }
+        if self.form.is_some() || self.tab != Tab::Invoices {
+            self.import = None;
         }
     }
 
@@ -328,8 +333,41 @@ pub struct SalesState {
     pub form: Option<DocForm>,
     pub customer: Option<CustomerForm>,
     pub item: Option<ItemForm>,
+    /// Invoices read from the files of an invoicing service, waiting to be imported.
+    pub import: Option<ImportForm>,
     /// A document that could not be opened.
     pub error: String,
+}
+
+/// The electronic invoices of a file, shown as they would be imported before anything is written.
+#[derive(Clone, Debug)]
+pub struct ImportForm {
+    pub path: std::path::PathBuf,
+    /// What the file holds, or why it cannot be read.
+    pub invoices: std::result::Result<Vec<EInvoice>, String>,
+    /// The income category of the fees, and the one of the pension fund contribution (none: the same).
+    pub category: Option<i64>,
+    pub fund: Option<i64>,
+    /// What an import would do with the categories chosen, or why it cannot.
+    pub preview: Option<std::result::Result<Vec<ImportedInvoice>, String>>,
+}
+
+impl ImportForm {
+    /// Reads the file at `path`: one invoice, or a ZIP of them.
+    pub fn open(path: std::path::PathBuf, category: Option<i64>) -> Self {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let invoices = einvoice::read_file(&path)
+            .and_then(|bytes| einvoice::read_bytes(&name, &bytes))
+            .map_err(|e| format!("{e:#}"));
+        ImportForm { path, invoices, category, fund: None, preview: None }
+    }
+
+    /// Imports the invoices into `db`, or only says what would happen when `dry_run`.
+    fn run(&self, db: &Db, dry_run: bool) -> Result<Vec<ImportedInvoice>> {
+        let invoices = self.invoices.clone().map_err(|e| anyhow!(e))?;
+        let category = self.category.ok_or_else(|| anyhow!(tr("choose the income category of the invoices")))?;
+        db.import_einvoices(invoices, category, self.fund, dry_run)
+    }
 }
 
 /// What a button of the form asked for, done once the form is drawn.
@@ -396,6 +434,14 @@ impl App {
             if ui.button(tr("+ Invoice")).clicked() {
                 self.sales.form = Some(self.new_form(DocKind::Invoice, customer));
             }
+            if self.sales.tab == Tab::Invoices
+                && self.sales.form.is_none()
+                && ui.button(tr("Import electronic invoices…")).clicked()
+                && let Some(path) =
+                    rfd::FileDialog::new().add_filter(tr("Electronic invoices"), &["xml", "zip"]).pick_file()
+            {
+                self.sales.import = Some(ImportForm::open(path, first_income(&self.categories)));
+            }
         });
         self.sales.close_hidden();
         ui.add_space(10.0);
@@ -409,11 +455,99 @@ impl App {
             }
             match self.sales.tab {
                 Tab::Quotes => self.doc_list(ui, &docs, true),
-                Tab::Invoices => self.doc_list(ui, &docs, false),
+                Tab::Invoices => {
+                    if self.sales.import.is_some() {
+                        self.import_card(ui);
+                        ui.add_space(10.0);
+                    }
+                    self.doc_list(ui, &docs, false)
+                }
                 Tab::Customers => self.customers_tab(ui, &customers),
                 Tab::Items => self.items_tab(ui, &items),
             }
         });
+    }
+
+    /// The invoices of a file of the invoicing service, as they would be imported, with the categories they go to.
+    fn import_card(&mut self, ui: &mut Ui) {
+        let Some(form) = self.sales.import.as_mut() else { return };
+        if form.preview.is_none() {
+            form.preview = Some(form.run(&self.db, true).map_err(|e| format!("{e:#}")));
+        }
+        let incomes: Vec<Category> = self.categories.iter().filter(|c| c.is_income).cloned().collect();
+        let mut close = false;
+        let mut import = false;
+        card(ui, |ui| {
+            ui.set_width(ui.available_width());
+            small_caps(ui, tr("Import electronic invoices"));
+            ui.label(RichText::new(form.path.display().to_string()).color(pal().muted));
+            ui.add_space(6.0);
+            let mut changed = false;
+            egui::Grid::new("einvoice_categories").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+                ui.label(tr("Category of the fees"));
+                changed |= category_combo(ui, "einvoice_category", &incomes, &mut form.category, tr("(choose)"));
+                ui.end_row();
+                ui.label(tr("Category of the pension fund contribution"));
+                changed |= category_combo(ui, "einvoice_fund", &incomes, &mut form.fund, tr("same as the fees"));
+                ui.end_row();
+            });
+            if changed {
+                form.preview = None;
+            }
+            ui.add_space(6.0);
+            let mut new = 0;
+            match &form.preview {
+                Some(Ok(rows)) => {
+                    egui::Grid::new("einvoice_rows").num_columns(5).striped(true).spacing([14.0, 4.0]).show(ui, |ui| {
+                        for r in rows {
+                            ui.label(&r.number_text);
+                            ui.label(fmt_date(r.date));
+                            ui.label(&r.customer);
+                            ui.label(fmt_eur(r.total));
+                            if r.outcome == "present" {
+                                ui.label(RichText::new(tr("in the books already")).color(pal().muted));
+                            } else {
+                                new += 1;
+                                ui.label(RichText::new(tr("to import")).color(pal().green));
+                            }
+                            ui.end_row();
+                        }
+                    });
+                }
+                Some(Err(e)) => {
+                    ui.label(RichText::new(e).color(pal().red));
+                }
+                None => {}
+            }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let label = trn(new, "Import {n} invoice", "Import {n} invoices");
+                if ui.add_enabled(new > 0, egui::Button::new(label)).clicked() {
+                    import = true;
+                }
+                if ui.button(tr("Close")).clicked() {
+                    close = true;
+                }
+            });
+        });
+        if import {
+            let r = form.run(&self.db, false).map(|rows| {
+                let new = rows.iter().filter(|r| r.outcome == "new").count();
+                trn(new, "{n} invoice imported", "{n} invoices imported")
+            });
+            match r {
+                Ok(m) => {
+                    self.sales.import = None;
+                    self.sales.read = None;
+                    self.act(ui, Ok(m));
+                }
+                Err(e) => {
+                    form.preview = Some(Err(format!("{e:#}")));
+                }
+            }
+        } else if close {
+            self.sales.import = None;
+        }
     }
 
     fn new_form(&self, kind: DocKind, customer: Option<i64>) -> DocForm {

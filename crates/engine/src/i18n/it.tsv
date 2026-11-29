@@ -1410,3 +1410,40 @@ Duplicate	Duplica
 A new copy with the same customer and lines, dated today	Una nuova copia con lo stesso cliente e le stesse righe, con la data di oggi
 the document is not saved	il documento non è salvato
 Copy written: check it and change what differs	Copia scritta: controllala e cambia ciò che è diverso
+"{file}" cannot be read as a ZIP archive: {error}	"{file}" non si può leggere come archivio ZIP: {error}
+"{file}" holds no invoice in XML	"{file}" non contiene fatture in XML
+Category of the fees	Categoria dei compensi
+Category of the pension fund contribution	Categoria del contributo previdenziale
+Electronic invoice {number}, file {file}	Fattura elettronica {number}, file {file}
+Electronic invoices	Fatture elettroniche
+Import electronic invoices	Importa fatture elettroniche
+Import electronic invoices…	Importa fatture elettroniche…
+Import {n} invoice	Importa {n} fattura
+Import {n} invoices	Importa {n} fatture
+{n} invoice imported	{n} fattura importata
+{n} invoices imported	{n} fatture importate
+Pension fund contribution {kind} {percent}%	Contributo cassa previdenziale {kind} {percent}%
+choose the income category of the invoices	scegli la categoria di entrata delle fatture
+in the books already	già nei conti
+it is not a FatturaPA file	non è un file FatturaPA
+same as the fees	la stessa dei compensi
+the file "{path}" is too large	il file "{path}" è troppo grande
+to import	da importare
+{file} has a withholding tax: invoices with one are not imported yet	{file} ha una ritenuta d'acconto: le fatture con ritenuta non si importano ancora
+{file} has more than {n} lines	{file} ha più di {n} righe
+{file} holds several invoices in one file: this is not read yet	{file} contiene più fatture in un solo file: non si legge ancora
+{file} is a credit note: credit notes are not imported yet	{file} è una nota di credito: le note di credito non si importano ancora
+{file} is a document of type {kind}: only invoices (TD01) and fee notes (TD06) are imported	{file} è un documento di tipo {kind}: si importano solo fatture (TD01) e parcelle (TD06)
+{file} is in {currency}: only invoices in euros are imported	{file} è in {currency}: si importano solo fatture in euro
+{file} is larger than the 5 MB an electronic invoice can be	{file} supera i 5 MB che una fattura elettronica può avere
+{file} is missing from the archive	{file} manca nell'archivio
+{file} is not an electronic invoice that can be read: {element} is missing or not valid	{file} non è una fattura elettronica leggibile: {element} manca o non è valido
+{file} is not an electronic invoice that can be read: {what}	{file} non è una fattura elettronica leggibile: {what}
+{file} is signed (.p7m): export the invoices as XML from the invoicing service	{file} è firmato (.p7m): esporta le fatture in XML dal servizio di fatturazione
+{file}: invoice {number} is already in the books with a total of {there}, not {total}	{file}: la fattura {number} è già nei conti con un totale di {there}, non {total}
+{file}: invoice {number} is number {n} of its series in {year}, but the next one in the books is {expected}: import the invoices before it first	{file}: la fattura {number} è la numero {n} della sua serie nel {year}, ma la prossima nei conti è la {expected}: importa prima le fatture precedenti
+{file}: invoice {number} was not given its number	{file}: alla fattura {number} non è stato dato il suo numero
+{file}: the lines of invoice {number} come to {sum}, but its total is {total}	{file}: le righe della fattura {number} fanno {sum}, ma il suo totale è {total}
+{file}: the number "{number}" has no number in it	{file}: il numero "{number}" non contiene cifre
+{new} invoices would be written, {present} are in the books already	{new} fatture sarebbero scritte, {present} sono già nei conti
+{new} invoices written, {present} in the books already	{new} fatture scritte, {present} già nei conti
