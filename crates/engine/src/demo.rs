@@ -219,6 +219,30 @@ mod tests {
         assert_eq!(db.net_worth(None).unwrap(), today);
     }
 
+    /// A transfer whose sides are on different days counts each side in the month of its own day, as the register
+    /// does: the bank's month ends without what reaches the card in the next one.
+    #[test]
+    fn a_side_of_a_transfer_counts_in_the_month_of_its_own_day() {
+        let db = Db::open_in_memory().unwrap();
+        let bank = db.add_account("Bank", AccountKind::Bank, "EUR", 100_000, "").unwrap();
+        let card = db.add_account("Card", AccountKind::CreditCard, "EUR", 0, "").unwrap();
+        let day = |m, d| NaiveDate::from_ymd_opt(2026, m, d).unwrap();
+        let out = NewTx { account_id: bank, date: day(1, 31), amount: -30_000, ..Default::default() };
+        let out = db.add_transaction(&out).unwrap().unwrap();
+        let into = NewTx { account_id: card, date: day(2, 2), amount: 30_000, ..Default::default() };
+        let into = db.add_transaction(&into).unwrap().unwrap();
+        db.turn_into_transfer(out, card, crate::transfers::OtherSide::Join(into)).unwrap();
+        let card_history = db.balance_history(card, Some(2), day(2, 28)).unwrap();
+        assert_eq!(card_history.first().map(|m| m.1), Some(0), "the card has nothing yet at the end of January");
+        assert_eq!(card_history.last().map(|m| m.1), Some(30_000));
+        let bank_history = db.balance_history(bank, Some(2), day(2, 28)).unwrap();
+        let worth = db.net_worth_history(2, day(2, 28)).unwrap();
+        for ((b, c), (month, w)) in bank_history.iter().zip(&card_history).zip(&worth) {
+            assert_eq!(b.1 + c.1, *w, "{month}");
+        }
+        assert_ne!(worth.first().map(|m| m.1), worth.last().map(|m| m.1), "the money is between the two in January");
+    }
+
     /// Month by month, the balances of the accounts add up to the net worth, and an account ends on its balance.
     #[test]
     fn the_balances_of_the_accounts_by_month_add_up_to_the_net_worth() {

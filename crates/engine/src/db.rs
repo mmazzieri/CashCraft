@@ -1383,7 +1383,7 @@ impl Db {
         Ok(self.conn.query_row(
             "SELECT COALESCE(SUM(p.amount),0) FROM journal_postings p JOIN entries e ON e.id=p.entry_id
              JOIN ledger_accounts l ON l.id=p.ledger_account_id
-             WHERE l.class IN ('asset','liability') AND (?1 IS NULL OR e.date<=?1)",
+             WHERE l.class IN ('asset','liability') AND (?1 IS NULL OR COALESCE(p.date, e.date)<=?1)",
             [until.map(d2s)],
             |r| r.get(0),
         )?)
@@ -1403,7 +1403,8 @@ impl Db {
 
     /// The balance of an account at the end of each month, the last of them the month of `until`: the last `months`
     /// months, or with `None` every month from the one of its first transaction (at most [`MAX_HISTORY_MONTHS`]).
-    /// The postings are summed by month in one read; the opening balance, dated before any day, is where it starts.
+    /// The postings are summed by month in one read, each by its own date as in the register; the opening balance,
+    /// dated before any day, is where it starts.
     pub fn balance_history(
         &self,
         account_id: i64,
@@ -1411,7 +1412,8 @@ impl Db {
         until: NaiveDate,
     ) -> Result<Vec<(String, Cents)>> {
         let mut st = self.conn.prepare(
-            "SELECT CASE WHEN e.opening_account_id IS NULL THEN substr(e.date,1,7) ELSE '' END, SUM(p.amount)
+            "SELECT CASE WHEN e.opening_account_id IS NULL THEN substr(COALESCE(p.date, e.date),1,7) ELSE '' END,
+                    SUM(p.amount)
              FROM journal_postings p JOIN entries e ON e.id=p.entry_id
              JOIN ledger_accounts l ON l.id=p.ledger_account_id
              WHERE l.money_account_id=?1 GROUP BY 1 ORDER BY 1",

@@ -1497,6 +1497,21 @@ fn a_scheduled_transaction_is_changed_in_its_own_form() {
     });
 }
 
+/// The labels of the time axis never overlap, however many months the chart holds, and a year of months has all of
+/// its own on an ordinary window.
+#[test]
+fn the_months_of_a_long_chart_do_not_overlap() {
+    use crate::gui::label_step;
+    for n in [2, 12, 24, 60, 600] {
+        for width in [300.0, 800.0, 1600.0] {
+            let step = label_step(n, width, 52.0);
+            assert!(step as f32 * width / (n - 1) as f32 >= 52.0, "{n} months on {width} px");
+        }
+    }
+    assert_eq!(label_step(12, 800.0, 34.0), 1);
+    assert!(label_step(600, 800.0, 52.0) > label_step(60, 800.0, 52.0));
+}
+
 /// The chart below a register is open from the start, ends on the account's balance, goes as far back as chosen,
 /// says when it cannot be read and is read again after a change or on a new day; the reports chart the account chosen.
 #[test]
