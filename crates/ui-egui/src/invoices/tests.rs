@@ -141,3 +141,32 @@ fn a_hidden_editor_lets_the_shared_file_go() {
     app.go(View::Reports);
     assert!(!app.sales.editing());
 }
+
+/// Duplicate saves what is typed in a document that can change, then opens the copy; an issued invoice is copied
+/// as it is, into a draft.
+#[test]
+fn duplicate_opens_a_copy_of_what_is_on_screen() {
+    let mut app = app_with_customer();
+    let customer = app.db.customers().unwrap().first().map(|c| c.id);
+    let mut f = app.new_form(DocKind::Invoice, customer);
+    f.lines[0].description = "Design".into();
+    f.lines[0].price = "100".into();
+    f.lines[0].tax = "22".into();
+    app.sales.form = Some(f);
+    press(&mut app, Action::Save);
+    let first = app.sales.form.as_ref().and_then(|f| f.id).unwrap();
+    app.sales.form.as_mut().unwrap().lines[0].price = "200".into();
+    press(&mut app, Action::Duplicate);
+    let copy = app.sales.form.clone().unwrap();
+    assert_ne!(copy.id, Some(first));
+    assert_eq!((copy.kind, copy.status, copy.totals.total), (DocKind::Invoice, Status::Draft, 24_400));
+    assert_eq!(app.db.document(first).unwrap().totals.total, 24_400, "the change was saved before copying");
+    draw(&mut app);
+    press(&mut app, Action::Issue);
+    let issued = app.sales.form.clone().unwrap();
+    assert!(issued.read_only());
+    press(&mut app, Action::Duplicate);
+    let again = app.sales.form.clone().unwrap();
+    assert_eq!((again.status, again.label.is_empty(), again.totals.total), (Status::Draft, true, 24_400));
+    draw(&mut app);
+}

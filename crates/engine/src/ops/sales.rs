@@ -127,6 +127,14 @@ pub(super) fn definitions() -> Vec<ToolDef> {
             ),
         },
         ToolDef {
+            name: "duplicate_document",
+            description: "Copies a quote or an invoice, issued or not, with its customer, series, notes and lines: a new quote (numbered at once, as a draft) or a draft invoice, linked to nothing. A due date keeps its distance from the date. Credit notes are not copied.",
+            schema: obj(
+                json!({"id": n("Id of the quote or invoice to copy."), "date": s("Date of the copy (default: today).")}),
+                &["id"],
+            ),
+        },
+        ToolDef {
             name: "issue_document",
             description: "Issues a draft invoice or credit note: it takes the next number of its series in the year of its date, and its entry is posted (Receivables, the categories of the lines before tax, VAT payable). From then on it cannot be changed or deleted. Its date cannot come before that of the last one issued in its series.",
             schema: obj(json!({"id": n(DOCUMENT)}), &["id"]),
@@ -453,6 +461,12 @@ fn answer(db: &Db, name: &str, a: &Value) -> Result<Option<Value>> {
             let id = db.invoice_from_quote(quote, date, given_bool(a, "issue")?.unwrap_or(false))?;
             let d = db.document(id)?;
             json!({"message": trf("{document} written from the quote", &[("document", &named(&d))]), "document": document_json(&d)})
+        }
+        "duplicate_document" => {
+            let source = req_i64(a, "id")?;
+            let date = opt_date(a, "date")?.unwrap_or_else(db::today);
+            let d = db.document(db.duplicate_document(source, date)?)?;
+            json!({"message": trf("{document} written as a copy", &[("document", &named(&d))]), "document": document_json(&d)})
         }
         "issue_document" => {
             let d = db.issue_document(req_i64(a, "id")?)?;

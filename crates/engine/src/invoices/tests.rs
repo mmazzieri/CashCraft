@@ -502,3 +502,43 @@ fn the_last_credit_note_takes_back_every_category() {
     assert_eq!(balance_of(&db, RECEIVABLES), 0);
     assert_sound(&db, "last credit");
 }
+
+#[test]
+fn a_copy_is_a_new_document_linked_to_nothing() {
+    let (db, customer, _) = books();
+    let lines = vec![line("Analysis", "2,5", 8000, "22"), line("Travel", "1", 4550, "0")];
+    let src = DocDraft {
+        series: "A".into(),
+        due_date: Some(day("2026-03-31")),
+        notes: "Valid 30 days".into(),
+        ..draft(customer, "2026-03-01", lines)
+    };
+    let quote = db.create_quote(&src).unwrap();
+    let invoice = db.invoice_from_quote(quote, day("2026-03-05"), true).unwrap();
+    // A quote made into an invoice is copied into a new quote, with a number of its own, as a draft.
+    let q2 = db.document(db.duplicate_document(quote, day("2026-04-10")).unwrap()).unwrap();
+    let q = db.document(quote).unwrap();
+    assert_eq!(q2.kind, DocKind::Quote);
+    assert_eq!(q2.status, Status::Draft);
+    assert_eq!((q2.series.as_str(), q2.year, q2.number), ("A", Some(2026), Some(q.number.unwrap() + 1)));
+    assert_eq!((q2.date, q2.due_date), (day("2026-04-10"), Some(day("2026-05-10"))));
+    assert_eq!(q2.notes, q.notes);
+    assert_eq!(q2.totals, q.totals);
+    assert_eq!(
+        q2.lines.iter().map(|l| &l.line).collect::<Vec<_>>(),
+        q.lines.iter().map(|l| &l.line).collect::<Vec<_>>()
+    );
+    assert_eq!((q2.made_invoice_id, q2.quote_id, q2.invoice_id), (None, None, None));
+    // The copy can be made into an invoice of its own.
+    assert!(db.invoice_from_quote(q2.id, day("2026-04-11"), false).is_ok());
+    // An issued invoice is copied into a draft, with no number until it is issued, and no link to the quote.
+    let i2 = db.document(db.duplicate_document(invoice, day("2026-04-12")).unwrap()).unwrap();
+    assert_eq!((i2.kind, i2.status, i2.number, i2.entry_id), (DocKind::Invoice, Status::Draft, None, None));
+    assert_eq!((i2.quote_id, &i2.series), (None, &db.document(invoice).unwrap().series));
+    assert_eq!(i2.totals, db.document(invoice).unwrap().totals);
+    db.issue_document(i2.id).unwrap();
+    // A credit note is not copied.
+    let credit = db.credit_note_for(invoice, day("2026-04-13")).unwrap();
+    assert!(db.duplicate_document(credit, day("2026-04-14")).is_err());
+    assert_sound(&db, "copies");
+}

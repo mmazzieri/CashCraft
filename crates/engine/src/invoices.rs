@@ -1027,6 +1027,31 @@ impl Db {
         })
     }
 
+    /// A copy of a quote or an invoice, dated `date`, with its customer, series, notes and lines: a new quote (numbered
+    /// at once, as a draft) or a draft invoice, linked to nothing. A due date keeps its distance from the date. A credit
+    /// note is not copied: it belongs to its invoice.
+    pub fn duplicate_document(&self, id: i64, date: NaiveDate) -> Result<i64> {
+        self.atomically(|| {
+            let src = self.document(id)?;
+            if src.kind == DocKind::CreditNote {
+                bail!(tr("a credit note is not copied: it belongs to its invoice"));
+            }
+            let due_date = match src.due_date {
+                Some(due) => Some(date.checked_add_signed(due - src.date).ok_or_else(too_big)?),
+                None => None,
+            };
+            let d = DocDraft {
+                customer_id: src.customer_id,
+                series: src.series.clone(),
+                date,
+                due_date,
+                notes: src.notes.clone(),
+                lines: src.lines.into_iter().map(|l| l.line).collect(),
+            };
+            self.insert_document(src.kind, &d, None, None)
+        })
+    }
+
     /// A draft credit note for an issued invoice, with the lines that are left to credit: the invoice's, less those of
     /// the credit notes already issued for it when they are the same. Change them to credit part of it.
     pub fn credit_note_for(&self, invoice: i64, date: NaiveDate) -> Result<i64> {
