@@ -339,6 +339,7 @@ enum Action {
     Issue,
     Invoice,
     Credit,
+    Duplicate,
     Delete,
     Status(Status),
     Close,
@@ -638,6 +639,15 @@ impl App {
                     }
                     _ => {}
                 }
+                if f.kind != DocKind::CreditNote
+                    && f.id.is_some()
+                    && ui
+                        .button(tr("Duplicate"))
+                        .on_hover_text(tr("A new copy with the same customer and lines, dated today"))
+                        .clicked()
+                {
+                    action = Some(Action::Duplicate);
+                }
                 if !locked && f.id.is_some() && ui.button(RichText::new(tr("🗑 Delete")).color(pal().red)).clicked() {
                     action = Some(Action::Delete);
                 }
@@ -686,6 +696,16 @@ impl App {
                     let date = self.db.document(id)?.date.max(db::today());
                     let note = self.db.credit_note_for(id, date)?;
                     (Some(note), tr("Draft credit note written: change the lines to credit part of it").to_string())
+                }
+                Action::Duplicate => {
+                    // What is on screen is copied: a document that can still change is saved first.
+                    let id = if f.read_only() {
+                        f.id.ok_or_else(|| anyhow!(tr("the document is not saved")))?
+                    } else {
+                        save(&f)?
+                    };
+                    let copy = self.db.duplicate_document(id, db::today())?;
+                    (Some(copy), tr("Copy written: check it and change what differs").to_string())
                 }
                 Action::Delete => {
                     if let Some(id) = f.id {

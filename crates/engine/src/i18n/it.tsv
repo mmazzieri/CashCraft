@@ -1402,3 +1402,9 @@ Open the chart	Apri il grafico
 Since the first transaction	Dal primo movimento
 Balance of an account over time	Saldo di un conto nel tempo
 There are no accounts yet.	Non ci sono ancora conti.
+a credit note is not copied: it belongs to its invoice	una nota di credito non si duplica: appartiene alla sua fattura
+{document} written as a copy	Copia scritta: {document}
+Duplicate	Duplica
+A new copy with the same customer and lines, dated today	Una nuova copia con lo stesso cliente e le stesse righe, con la data di oggi
+the document is not saved	il documento non è salvato
+Copy written: check it and change what differs	Copia scritta: controllala e cambia ciò che è diverso
