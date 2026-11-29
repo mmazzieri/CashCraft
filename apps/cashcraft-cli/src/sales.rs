@@ -44,6 +44,13 @@ pub enum SalesCmd {
         #[arg(long)]
         issue: bool,
     },
+    /// Copy a quote or an invoice into a new quote or draft invoice, dated today or on --date
+    #[command(alias = "duplica")]
+    Duplicate {
+        id: i64,
+        #[arg(long)]
+        date: Option<String>,
+    },
     /// Issue a draft invoice or credit note: it takes its number and its entry is posted
     Issue { id: i64 },
     /// Write a draft credit note for an issued invoice
@@ -165,6 +172,7 @@ pub fn call_of(c: SalesCmd) -> (&'static str, Value) {
         SalesCmd::Convert { id, date, issue } => {
             ("invoice_quote", args(&[("id", v(id)), ("date", o(&date)), ("issue", v(issue))]))
         }
+        SalesCmd::Duplicate { id, date } => ("duplicate_document", args(&[("id", v(id)), ("date", o(&date))])),
         SalesCmd::Issue { id } => ("issue_document", json!({"id": id})),
         SalesCmd::Credit { id, date } => ("credit_note", args(&[("id", v(id)), ("date", o(&date))])),
         SalesCmd::Customers => ("list_customers", json!({})),
@@ -316,7 +324,7 @@ pub fn print(tool: &str, r: &Value) -> bool {
             }
         }
         "get_document" | "create_document" | "update_document" | "set_quote_status" | "invoice_quote"
-        | "issue_document" | "credit_note" => {
+        | "duplicate_document" | "issue_document" | "credit_note" => {
             print_document(field(r, "document"));
             if let Some(m) = r.get("message").filter(|m| m.is_string()) {
                 println!("{}", st(m));

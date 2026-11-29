@@ -51,6 +51,14 @@ Each line needs a category before the invoice is issued: it is where the income 
 of the invoice; changing them credits part of it. Credit notes have numbers of their own, in the same way as
 invoices, and together they cannot take back more than the total of their invoice.
 
+### Copies
+
+**Duplicate** (`duplicate_document`, `cashcraft-cli invoices duplicate <id> [--date]`) copies a quote or an invoice,
+issued or not, with its customer, series, notes and lines, dated today or on the day given: a quote becomes a new quote,
+numbered at once and a draft; an invoice becomes a draft invoice, with no number until it is issued. The copy is linked
+to nothing, and a due date keeps its distance from the date. A credit note is not copied: it belongs to its invoice. In
+the window, a document that can still change is saved before it is copied.
+
 ## In the books
 
 Issuing an invoice posts one entry on its date, with the customer as payee and *Invoice 1/2026* as notes:
@@ -76,5 +84,5 @@ of the ledger; names of at most 200 characters and other texts of at most 4000. 
 ## Operations (MCP and `cashcraft-cli call`)
 
 `list_customers`, `save_customer`, `delete_customer`, `list_items`, `save_item`, `delete_item`, `list_documents`,
-`get_document`, `create_document`, `update_document`, `delete_document`, `set_quote_status`, `invoice_quote`,
+`get_document`, `create_document`, `update_document`, `delete_document`, `set_quote_status`, `invoice_quote`, `duplicate_document`,
 `issue_document`, `credit_note`. Amounts come out in euros; quantities and rates as exact decimal text (`"2.5"`, `"22"`).
