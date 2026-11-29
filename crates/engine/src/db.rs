@@ -1436,12 +1436,16 @@ impl Db {
         let first = last.checked_sub_months(Months::new(months - 1)).unwrap_or(last);
         let start = first.format("%Y-%m").to_string();
         // What came before the first month shown is where it starts.
-        let mut balance: Cents = by_month.iter().filter(|(m, _)| *m < start).fold(0, |b, (_, v)| b.saturating_add(*v));
+        let mut balance: Cents = by_month
+            .iter()
+            .filter(|(m, _)| *m < start)
+            .try_fold(0, |b: Cents, (_, v)| b.checked_add(*v))
+            .ok_or_else(ledger::too_big)?;
         let mut out = Vec::with_capacity(months as usize);
         for i in 0..months {
             let m = first.checked_add_months(Months::new(i)).unwrap_or(last).format("%Y-%m").to_string();
             if let Some((_, v)) = by_month.iter().find(|(k, _)| *k == m) {
-                balance = balance.saturating_add(*v);
+                balance = balance.checked_add(*v).ok_or_else(ledger::too_big)?;
             }
             out.push((m, balance));
         }
