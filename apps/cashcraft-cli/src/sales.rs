@@ -351,7 +351,7 @@ pub fn print(tool: &str, r: &Value) -> bool {
                 println!(
                     "{:<14} {}  {:<32} {:>12}  {}",
                     st(field(&i, "number_text")),
-                    st(field(&i, "date")),
+                    date(field(&i, "date")),
                     cut(&st(field(&i, "customer")), 32),
                     eur(field(&i, "total")),
                     if st(field(&i, "outcome")) == "present" { tr("in the books already") } else { "" }

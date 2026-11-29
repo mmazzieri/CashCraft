@@ -163,3 +163,49 @@ fn hostile_files_are_errors_and_never_panics() {
         }
     }
 }
+
+/// A preview goes through every check the import makes: an expense category, refused when writing, is refused in
+/// the preview too, and the books are left as they were.
+#[test]
+fn a_preview_makes_the_checks_of_the_import() {
+    let (db, fees, _) = books();
+    let spending = db.category_by_path("Rent", false, true).unwrap();
+    let invoices = vec![parse("a.xml", &first()).unwrap()];
+    assert!(db.import_einvoices(invoices.clone(), spending, None, true).is_err());
+    let preview = db.import_einvoices(invoices, fees, None, true).unwrap();
+    assert!(preview.iter().all(|r| r.outcome == "new" && r.id.is_none()));
+    assert!(db.customers().unwrap().is_empty());
+    assert_eq!(db.next_invoice_number("FPR", 2026).unwrap(), 1);
+    assert_sound(&db, "a preview");
+}
+
+/// A customer with the VAT number of the invoice is chosen over one that only shares its tax code, whatever their
+/// names.
+#[test]
+fn the_vat_number_finds_the_customer_first() {
+    let (db, fees, _) = books();
+    let by_code = db
+        .save_customer(&Customer { name: "Alpha".into(), tax_code: "RSSMRA80A01H501U".into(), ..Default::default() })
+        .unwrap();
+    let by_vat = db
+        .save_customer(&Customer { name: "Zeta".into(), vat_number: "00000000001".into(), ..Default::default() })
+        .unwrap();
+    let note = String::from_utf8(first())
+        .unwrap()
+        .replace("</IdFiscaleIVA>", "</IdFiscaleIVA><CodiceFiscale>RSSMRA80A01H501U</CodiceFiscale>");
+    let done = db.import_einvoices(vec![parse("a.xml", note.as_bytes()).unwrap()], fees, None, false).unwrap();
+    let doc = db.document(done[0].id.unwrap()).unwrap();
+    assert_eq!(doc.customer_id, by_vat);
+    assert_ne!(doc.customer_id, by_code);
+}
+
+/// A series with "/" in it is refused rather than written as another series.
+#[test]
+fn a_series_the_books_cannot_hold_is_refused() {
+    let (db, fees, _) = books();
+    let note = String::from_utf8(first()).unwrap().replace("FPR 1/26", "A/B 1/26");
+    let inv = parse("s.xml", note.as_bytes()).unwrap();
+    assert_eq!(inv.series, "A/B");
+    assert!(db.import_einvoices(vec![inv.clone()], fees, None, true).is_err());
+    assert!(db.import_einvoices(vec![inv], fees, None, false).is_err());
+}

@@ -338,7 +338,7 @@ pub fn split_number(text: &str, year: i32) -> Option<(String, i64)> {
     let digits_from = t.char_indices().rev().take_while(|(_, c)| c.is_ascii_digit()).last().map(|(i, _)| i)?;
     let number: i64 = t.get(digits_from..)?.parse().ok().filter(|n| *n > 0)?;
     let series = t.get(..digits_from)?.trim_end_matches(|c: char| c.is_whitespace() || "/-_.#".contains(c)).trim();
-    Some((series.replace('/', "-"), number))
+    Some((series.to_string(), number))
 }
 
 impl Db {
@@ -416,10 +416,6 @@ impl Db {
                         ]
                     ));
                 }
-                if dry_run {
-                    out.push(report("new", None));
-                    continue;
-                }
                 let customer = self.customer_for(&inv.customer)?;
                 let id = self.create_invoice(&DocDraft {
                     customer_id: customer,
@@ -443,7 +439,24 @@ impl Db {
             }
             Ok(out)
         };
-        if dry_run { run() } else { self.atomically(run) }
+        if !dry_run {
+            return self.atomically(run);
+        }
+        // A preview runs the whole import, with every check of the books, and then takes it back.
+        let mut preview = None;
+        let undone = self.atomically(|| -> Result<()> {
+            preview = Some(run()?);
+            bail!("preview")
+        });
+        match preview {
+            Some(mut out) => {
+                for r in out.iter_mut().filter(|r| r.outcome == "new") {
+                    r.id = None;
+                }
+                Ok(out)
+            }
+            None => undone.map(|_| Vec::new()),
+        }
     }
 
     fn lines_in(inv: &EInvoice, category: i64, fund_category: Option<i64>) -> Vec<DocLine> {
@@ -463,7 +476,10 @@ impl Db {
     fn customer_for(&self, c: &Customer) -> Result<i64> {
         let all = self.customers()?;
         let same = |a: &str, b: &str| !a.is_empty() && a.eq_ignore_ascii_case(b);
-        if let Some(x) = all.iter().find(|x| same(&c.vat_number, &x.vat_number) || same(&c.tax_code, &x.tax_code)) {
+        if let Some(x) = all.iter().find(|x| same(&c.vat_number, &x.vat_number)) {
+            return Ok(x.id);
+        }
+        if let Some(x) = all.iter().find(|x| same(&c.tax_code, &x.tax_code)) {
             return Ok(x.id);
         }
         if let Some(x) = all.iter().find(|x| x.name.to_lowercase() == c.name.to_lowercase()) {
