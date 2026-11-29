@@ -1239,6 +1239,8 @@ there is no scheduled transaction {id}	non c'è il movimento pianificato {id}
 it was recorded meanwhile: close the form and open it again	nel frattempo è stato registrato: chiudere il modulo e riaprirlo
 {every}, once more, on {date}	{every}, ancora una volta, il {date}
 {every}, {n} more times, until {date}	{every}, ancora {n} volte, fino al {date}
+The window is drawn by {name} ({backend}, {kind})	La finestra è disegnata da {name} ({backend}, {kind})
+Warning: the window is drawn by the processor, without a graphics card: it is drawn less often	Attenzione: la finestra è disegnata dal processore, senza scheda grafica: viene ridisegnata meno spesso
 (choose)	(scegli)
 (none)	(nessuna)
 + Customer	+ Cliente

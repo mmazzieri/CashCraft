@@ -7,6 +7,7 @@ use crate::gui::{
     pal, primary_button, section_title,
 };
 use crate::reconcile::Unlock;
+use crate::software;
 use anyhow::Result;
 use cashcraft_engine::cards::{CardStatement, PaymentProposal};
 use cashcraft_engine::db::{self, Account, AccountKind, Cents, NewScheduled, NewTx, Transaction, TxEdit};
@@ -869,13 +870,13 @@ impl App {
         }
         if st.loading.is_some() {
             ui.horizontal(|ui| {
-                ui.spinner();
+                software::spinner(ui);
                 ui.label(tr("Reading the file…"));
                 if ui.button(tr("Stop")).clicked() {
                     st.loading = None;
                 }
             });
-            ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+            software::repaint_after(ui.ctx(), std::time::Duration::from_millis(100));
         }
         if !st.error.is_empty() {
             ui.label(RichText::new(&st.error).color(pal().red));

@@ -3,6 +3,7 @@
 use crate::gui::{
     App, Dialog, account_combo, card, category_combo, cut, form_row, money, or_report, pal, primary_button,
 };
+use crate::software;
 use anyhow::Result;
 use cashcraft_engine::db::{Account, Category, Db, Transaction, TxFilter};
 use cashcraft_engine::i18n::{lang, tr, trf, trn, with_lang};
@@ -381,7 +382,7 @@ impl App {
             }
             None => {
                 ui.label(RichText::new(tr("Counting…")).color(pal().muted));
-                ui.ctx().request_repaint_after(Duration::from_millis(50));
+                software::repaint_after(ui.ctx(), Duration::from_millis(50));
             }
         }
         if !f.error.is_empty() {

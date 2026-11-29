@@ -1497,6 +1497,42 @@ fn a_scheduled_transaction_is_changed_in_its_own_form() {
     });
 }
 
+#[test]
+fn software_drawing_waits_longer_before_the_next_timed_repaint_and_has_no_animation_time() {
+    use crate::software::{SOFTWARE_MIN_WAIT, animation_time, capped, check_every};
+    use std::time::Duration;
+    let ms = Duration::from_millis;
+    for wanted in [ms(0), ms(50), ms(100), ms(249)] {
+        assert_eq!(capped(wanted, false), wanted);
+        assert_eq!(capped(wanted, true), SOFTWARE_MIN_WAIT);
+    }
+    for wanted in [ms(250), ms(1000)] {
+        assert_eq!((capped(wanted, false), capped(wanted, true)), (wanted, wanted));
+    }
+    // The changes made by the command line or MCP are still looked for, less often.
+    assert_eq!((check_every(false), check_every(true)), (ms(1000), ms(2000)));
+    assert_eq!((animation_time(false, 0.2), animation_time(true, 0.2)), (0.2, 0.0));
+}
+
+#[test]
+fn the_spinner_drawn_by_the_processor_is_woken_now_and_then() {
+    use crate::software::{SOFTWARE_MIN_WAIT, spinner_at};
+    let wait = |software| {
+        let ctx = egui::Context::default();
+        let pass = || {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| spinner_at(ui, software));
+            out.textures_delta.clear();
+            out.viewport_output[&egui::ViewportId::ROOT].repaint_delay
+        };
+        // egui draws its first two passes again at once, whatever is on them.
+        pass();
+        pass();
+        pass()
+    };
+    assert_eq!(wait(false), std::time::Duration::ZERO);
+    assert_eq!(wait(true), SOFTWARE_MIN_WAIT);
+}
+
 /// The labels of the time axis never overlap, however many months the chart holds, and a year of months has all of
 /// its own on an ordinary window.
 #[test]

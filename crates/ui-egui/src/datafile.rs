@@ -2,6 +2,7 @@
 //! by a thread, so that a folder that does not answer never stops the window.
 
 use crate::gui::{App, error_text, pal, primary_button};
+use crate::software;
 use anyhow::Result;
 use cashcraft_engine::i18n::{self, Lang, lang, tr, trf};
 use cashcraft_engine::money::fmt_date;
@@ -276,7 +277,7 @@ impl App {
         }
         if !steady {
             egui::Popup::close_all(ui.ctx());
-            ui.ctx().request_repaint_after(Duration::from_millis(50));
+            software::repaint_after(ui.ctx(), Duration::from_millis(50));
         }
         let received = self.file.opening.as_ref().filter(|_| self.dialog.is_none()).map(|r| r.try_recv());
         match received {
@@ -313,7 +314,7 @@ impl App {
             self.file.changed_at = None;
             syncer.now();
         } else if self.file.changed_at.is_some() {
-            ui.ctx().request_repaint_after(Duration::from_millis(250));
+            software::repaint_after(ui.ctx(), Duration::from_millis(250));
         }
         let news: Vec<String> = std::mem::take(&mut locked(&syncer.seen).news);
         if !news.is_empty() {
@@ -452,7 +453,7 @@ impl App {
             (w.asking, w.info) = (None, Some(info));
         }
         if w.asking.is_some() || self.file.opening.is_some() {
-            ctx.request_repaint_after(Duration::from_millis(50));
+            software::repaint_after(ctx, Duration::from_millis(50));
         }
         let mut keep = true;
         let mut open_this: Option<PathBuf> = None;
@@ -725,7 +726,7 @@ impl Start {
         if self.opening.is_some() {
             ui.heading(tr("Opening…"));
             ui.label(self.path.display().to_string());
-            ui.ctx().request_repaint_after(Duration::from_millis(50));
+            software::repaint_after(ui.ctx(), Duration::from_millis(50));
             return;
         }
         ui.heading(tr("The data file cannot be opened"));
