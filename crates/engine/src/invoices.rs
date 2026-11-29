@@ -1181,6 +1181,21 @@ impl Db {
                         bail!(tr("every line needs a category before it is issued: it says where the income goes"));
                     }
                 }
+                // The last credit note takes back all that is left, in every category and at every rate, also those
+                // it has no line for: after it nothing more can be credited.
+                if t.total == left.total {
+                    let credited = net_by_category(&lines)?;
+                    let by_category = left.by_category.iter().all(|(c, n)| credited.get(c).copied().unwrap_or_default() == *n);
+                    let by_rate = left.by_rate.iter().all(|(rate, (net, tax))| {
+                        t.taxes.iter().find(|x| x.tax_rate == *rate).map_or((0, 0), |x| (x.net, x.tax)) == (*net, *tax)
+                    });
+                    if !by_category || !by_rate {
+                        bail!(trf(
+                            "the credit note takes back all that is left of invoice {id}: it must take back each category and each rate as they were invoiced",
+                            &[("id", &inv.label)]
+                        ));
+                    }
+                }
             }
             if lines.iter().any(|l| l.category_id.is_none()) && uncategorized_left == 0 {
                 bail!(tr("every line needs a category before it is issued: it says where the income goes"));

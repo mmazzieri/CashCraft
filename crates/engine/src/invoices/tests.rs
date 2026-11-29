@@ -484,3 +484,21 @@ fn a_credit_note_takes_back_each_category_as_it_was_invoiced() {
     assert_eq!((in_category(a), in_category(b), balance_of(&db, RECEIVABLES)), (0, 0, 0));
     assert_sound(&db, "by category");
 }
+
+#[test]
+fn the_last_credit_note_takes_back_every_category() {
+    let (db, customer, _) = books();
+    let b = db.insert_category("Training", None, true).unwrap();
+    let lines =
+        vec![line("Advice", "10", 1000, "0"), DocLine { category_id: Some(b), ..line("Course", "-2", 1000, "0") }];
+    let id = db.create_invoice(&draft(customer, "2026-02-01", lines.clone())).unwrap();
+    db.issue_document(id).unwrap();
+    let credit = db.credit_note_for(id, day("2026-02-10")).unwrap();
+    // The whole total in one category would leave income in both, with nothing more to credit.
+    db.update_document(credit, &draft(customer, "2026-02-10", vec![line("Advice", "8", 1000, "0")])).unwrap();
+    assert!(db.issue_document(credit).is_err());
+    db.update_document(credit, &draft(customer, "2026-02-10", lines)).unwrap();
+    db.issue_document(credit).unwrap();
+    assert_eq!(balance_of(&db, RECEIVABLES), 0);
+    assert_sound(&db, "last credit");
+}

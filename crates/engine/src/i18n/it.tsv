@@ -1389,3 +1389,4 @@ Document saved	Documento salvato
 the category of every line must be one of income	la categoria di ogni riga dev'essere di entrata
 at {rate}% the credit note takes back more than is left of invoice {id}: {net} before tax and {tax} of tax	al {rate}% la nota di credito storna più di quanto resta della fattura {id}: {net} di imponibile e {tax} di imposta
 in {category} the credit note takes back more than is left of invoice {id}: {net} before tax	in {category} la nota di credito storna più di quanto resta della fattura {id}: {net} di imponibile
+the credit note takes back all that is left of invoice {id}: it must take back each category and each rate as they were invoiced	la nota di credito storna tutto quanto resta della fattura {id}: deve stornare ogni categoria e ogni aliquota come sono state fatturate
