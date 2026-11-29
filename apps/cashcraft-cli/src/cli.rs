@@ -135,6 +135,9 @@ pub enum Cmd {
     /// Double-entry ledger: chart of accounts, entries, trial balance
     #[command(subcommand, visible_alias = "contabilita")]
     Ledger(LedgerCmd),
+    /// Quotes, invoices and credit notes, with their customers and items
+    #[command(subcommand, visible_alias = "fatture")]
+    Invoices(crate::sales::SalesCmd),
     /// Export transactions to CSV, in the layout of the language in use
     #[command(visible_alias = "esporta")]
     Export {
@@ -756,6 +759,14 @@ pub enum ReportCmd {
         #[arg(long, default_value_t = 12)]
         months: u32,
     },
+    /// Balance of one account at the end of each month
+    Account {
+        /// Account: numeric id or name
+        account: String,
+        /// How many months; 0: every month since the first transaction
+        #[arg(long, default_value_t = 12)]
+        months: u32,
+    },
 }
 
 #[derive(Args, Debug)]
@@ -925,7 +936,7 @@ fn posting_args(lines: &[String]) -> Result<Value> {
         .collect()
 }
 
-fn args(pairs: &[(&str, Option<Value>)]) -> Value {
+pub(crate) fn args(pairs: &[(&str, Option<Value>)]) -> Value {
     let mut m = Map::new();
     for (k, v) in pairs {
         if let Some(v) = v {
@@ -935,16 +946,16 @@ fn args(pairs: &[(&str, Option<Value>)]) -> Value {
     Value::Object(m)
 }
 
-fn o(s: &Option<String>) -> Option<Value> {
+pub(crate) fn o(s: &Option<String>) -> Option<Value> {
     s.as_ref().map(|v| json!(v))
 }
 
 /// A field of a JSON object, or null.
-fn field<'a>(v: &'a Value, key: &str) -> &'a Value {
+pub(crate) fn field<'a>(v: &'a Value, key: &str) -> &'a Value {
     v.get(key).unwrap_or(&Value::Null)
 }
 
-fn v<T: serde::Serialize>(x: T) -> Option<Value> {
+pub(crate) fn v<T: serde::Serialize>(x: T) -> Option<Value> {
     Some(json!(x))
 }
 
@@ -1298,6 +1309,9 @@ pub fn run(db: &Db, guard: &Guard, cmd: Cmd, as_json: bool) -> Result<()> {
             }
             ReportCmd::Monthly { months } => ("monthly_summary", args(&[("months", v(months))])),
             ReportCmd::Networth { months } => ("net_worth", args(&[("months", v(months))])),
+            ReportCmd::Account { account, months } => {
+                ("account_history", args(&[("account", v(account)), ("months", v(months))]))
+            }
         },
         Cmd::Scheduled(c) => match c {
             SchedCmd::List => ("list_scheduled", json!({})),
@@ -1372,6 +1386,7 @@ pub fn run(db: &Db, guard: &Guard, cmd: Cmd, as_json: bool) -> Result<()> {
             SchedCmd::Delete { id } => ("delete_scheduled", args(&[("id", v(id))])),
             SchedCmd::Post { until } => ("post_scheduled", args(&[("until", o(&until))])),
         },
+        Cmd::Invoices(c) => crate::sales::call_of(c),
         Cmd::Ledger(c) => match c {
             LedgerCmd::Accounts => ("list_ledger_accounts", json!({})),
             LedgerCmd::Add { name, class, parent, code, currency } => (
@@ -1437,7 +1452,7 @@ pub fn run(db: &Db, guard: &Guard, cmd: Cmd, as_json: bool) -> Result<()> {
     Ok(())
 }
 
-fn eur(v: &Value) -> String {
+pub(crate) fn eur(v: &Value) -> String {
     v.as_f64().map(|f| fmt_eur((f * 100.0).round() as i64)).unwrap_or_default()
 }
 
@@ -1757,7 +1772,7 @@ fn print_broken(v: &Value) {
     }
 }
 
-fn st(v: &Value) -> String {
+pub(crate) fn st(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
         Value::Null => String::new(),
@@ -1766,7 +1781,7 @@ fn st(v: &Value) -> String {
 }
 
 /// A column heading.
-fn head(s: &str) -> String {
+pub(crate) fn head(s: &str) -> String {
     s.to_uppercase()
 }
 
@@ -1774,16 +1789,16 @@ fn count(v: &Value) -> usize {
     v.as_u64().and_then(|n| usize::try_from(n).ok()).unwrap_or(0)
 }
 
-fn cut(s: &str, n: usize) -> String {
+pub(crate) fn cut(s: &str, n: usize) -> String {
     if s.chars().count() <= n { s.to_string() } else { format!("{}…", s.chars().take(n - 1).collect::<String>()) }
 }
 
-fn date(v: &Value) -> String {
+pub(crate) fn date(v: &Value) -> String {
     parse_date(&st(v)).map(fmt_date).unwrap_or_else(|| st(v))
 }
 
 /// The width of a column of ids: those of a shared data file are long.
-fn id_width(rows: &[Value], key: &str, least: usize) -> usize {
+pub(crate) fn id_width(rows: &[Value], key: &str, least: usize) -> usize {
     rows.iter().map(|r| st(field(r, key)).len()).max().unwrap_or(0).max(least)
 }
 
@@ -1876,6 +1891,9 @@ fn print_reconciliation(r: &Value) {
 }
 
 fn print_human(tool: &str, r: &Value) {
+    if crate::sales::print(tool, r) {
+        return;
+    }
     let arr = |k: &str| r.get(k).and_then(|x| x.as_array()).cloned().unwrap_or_default();
     match tool {
         "start_reconciliation"
@@ -2083,6 +2101,18 @@ fn print_human(tool: &str, r: &Value) {
                 println!("{:<9} {:>16}", st(field(&m, "month")), eur(field(&m, "net_worth")));
             }
             println!("{}", trf("Current net worth: {amount}", &[("amount", &eur(field(r, "net_worth")))]));
+        }
+        "account_history" => {
+            for m in arr("history") {
+                println!("{:<9} {:>16}", st(field(&m, "month")), eur(field(&m, "balance")));
+            }
+            println!(
+                "{}",
+                trf(
+                    "Current balance of {account}: {amount}",
+                    &[("account", &st(field(r, "account"))), ("amount", &eur(field(r, "balance")))]
+                )
+            );
         }
         "budget_status" => {
             println!("{}", trf("Budget of {month}", &[("month", &st(field(r, "month")))]));

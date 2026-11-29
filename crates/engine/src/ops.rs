@@ -19,6 +19,8 @@ use chrono::{Datelike, Months, NaiveDate};
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 
+mod sales;
+
 pub struct ToolDef {
     pub name: &'static str,
     pub description: &'static str,
@@ -303,6 +305,7 @@ const RECONCILIATION: &str = "Id of the reconciliation, from start_reconciliatio
 
 pub fn tools() -> Vec<ToolDef> {
     let mut all = definitions();
+    all.extend(sales::definitions());
     for t in all.iter_mut().filter(|t| UNRECONCILING.contains(&t.name)) {
         if let Some(p) = t.schema.get_mut("properties").and_then(Value::as_object_mut) {
             p.insert("unreconcile".into(), b(UNRECONCILE));
@@ -597,6 +600,14 @@ fn definitions() -> Vec<ToolDef> {
             name: "net_worth",
             description: "Current net worth and its value at the end of each month.",
             schema: obj(json!({"months": n("How many months of history (default 12).")}), &[]),
+        },
+        ToolDef {
+            name: "account_history",
+            description: "Current balance of one account and its balance at the end of each month; an investment account at its value.",
+            schema: obj(
+                json!({"account": k(ACCOUNT), "months": n("How many months of history (default 12; 0: every month since the first transaction).")}),
+                &["account"],
+            ),
         },
         ToolDef {
             name: "set_budget",
@@ -1106,8 +1117,10 @@ fn month_arg(s: &str) -> Result<NaiveDate> {
 
 /// Converte ricorsivamente i campi in centesimi in euro.
 fn to_eur(v: Value) -> Value {
-    const KEYS: [&str; 26] = [
+    const KEYS: [&str; 28] = [
         "amount",
+        "unit_price",
+        "tax",
         "balance",
         "opening_balance",
         "total",
@@ -1952,6 +1965,19 @@ fn call_op(db: &Db, name: &str, a: &Value, roots: Option<&Roots>) -> Result<Valu
                 .collect();
             json!({"net_worth": db.net_worth(None)?, "history": hist})
         }
+        "account_history" => {
+            let acc = db.find_account(&req_str(a, "account")?)?;
+            let months = match opt_i64(a, "months").unwrap_or(12) {
+                ..=0 => None,
+                n => Some(n.min(i64::from(db::MAX_HISTORY_MONTHS)) as u32),
+            };
+            let hist: Vec<Value> = db
+                .balance_history(acc.id, months, db::today())?
+                .into_iter()
+                .map(|(m, v)| json!({"month": m, "balance": v}))
+                .collect();
+            json!({"account": acc.name, "balance": acc.balance, "history": hist})
+        }
         "set_budget" => {
             let c = db.find_category(&req_str(a, "category")?)?;
             let amt = req_amount(a, "monthly_amount")?;
@@ -2432,7 +2458,10 @@ fn call_op(db: &Db, name: &str, a: &Value, roots: Option<&Roots>) -> Result<Valu
             json!({"ok": v.problems.is_empty(), "entries": v.entries, "postings": v.postings,
                    "problems": v.problems, "message": message})
         }
-        other => bail!(trf("unknown operation \"{name}\"", &[("name", &other)])),
+        other => match sales::call(db, other, a)? {
+            Some(v) => v,
+            None => bail!(trf("unknown operation \"{name}\"", &[("name", &other)])),
+        },
     })
 }
 

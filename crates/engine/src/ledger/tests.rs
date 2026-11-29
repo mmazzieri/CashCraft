@@ -800,6 +800,7 @@ fn balanced_huge_entries_are_refused_before_any_sum_overflows() {
         "spending_by_category",
         "monthly_summary",
         "net_worth",
+        "account_history",
         "budget_status",
         "list_ledger_accounts",
         "list_entries",

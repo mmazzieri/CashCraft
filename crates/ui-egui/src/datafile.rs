@@ -320,7 +320,7 @@ impl App {
         if !news.is_empty() {
             self.toast = Some((news.join("\n"), now + 30.0));
         }
-        if self.dialog.is_none() && self.budget_edit.is_none() && self.rename_cat.is_none() {
+        if self.dialog.is_none() && self.budget_edit.is_none() && self.rename_cat.is_none() && !self.sales.editing() {
             // What the programs of other computers wrote may come in.
             self.file.hold = None;
         }

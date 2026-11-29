@@ -1241,3 +1241,166 @@ it was recorded meanwhile: close the form and open it again	nel frattempo è sta
 {every}, {n} more times, until {date}	{every}, ancora {n} volte, fino al {date}
 The window is drawn by {name} ({backend}, {kind})	La finestra è disegnata da {name} ({backend}, {kind})
 Warning: the window is drawn by the processor, without a graphics card: it is drawn less often	Attenzione: la finestra è disegnata dal processore, senza scheda grafica: viene ridisegnata meno spesso
+(choose)	(scegli)
+(none)	(nessuna)
++ Customer	+ Cliente
++ From an item…	+ Da un articolo…
++ Invoice	+ Fattura
++ Item	+ Articolo
++ Quote	+ Preventivo
+A draft credit note with the lines of the invoice	Una nota di credito in bozza con le righe della fattura
+A draft invoice with these lines, dated today	Una fattura in bozza con queste righe, con la data di oggi
+Accepted	Accettato
+Add a customer first, in Customers.	Prima aggiungi un cliente, in Clienti.
+Address	Indirizzo
+Before tax: {amount}	Imponibile: {amount}
+CN	NC
+Corrects an invoice: open it	Corregge una fattura: aprila
+Corrects invoice {id} of {date}	Rettifica la fattura {id} del {date}
+Credit note	Nota di credito
+Credit note {id}: open it	Nota di credito {id}: aprila
+Credit note…	Nota di credito…
+Customer	Cliente
+Customer deleted	Cliente eliminato
+Customer saved	Cliente salvato
+Customers	Clienti
+Declined	Rifiutato
+Deleted	Eliminato
+Discount %	Sconto %
+Draft	Bozza
+Draft credit note written: change the lines to credit part of it	Nota di credito in bozza: cambia le righe per stornare solo una parte
+Draft invoice written: check it, then issue it	Fattura in bozza: controllala, poi emettila
+Due date	Scadenza
+Due on {date}	Scade il {date}
+Email	Email
+From the quote to the invoice, for your customers	Dal preventivo alla fattura, per i tuoi clienti
+Invoice	Fattura
+Invoiced	Fatturato
+Invoices and credit notes	Fatture e note di credito
+Issue	Emetti
+Issued	Emessa
+Issue…	Emetti…
+Item deleted	Articolo eliminato
+Item saved	Articolo salvato
+Items and services	Articoli e servizi
+Kind	Tipo
+Made from a quote: open it	Nata da un preventivo: aprilo
+Make the invoice	Crea la fattura
+New credit note	Nuova nota di credito
+New invoice	Nuova fattura
+New quote	Nuovo preventivo
+No customers yet.	Ancora nessun cliente.
+No invoices yet: make one from an accepted quote, or with + Invoice.	Ancora nessuna fattura: creane una da un preventivo accettato, o con + Fattura.
+No items yet: they fill the lines of quotes and invoices.	Ancora nessun articolo: compilano le righe di preventivi e fatture.
+No quotes yet. Add the customers, then write a quote with + Quote.	Ancora nessun preventivo. Aggiungi i clienti, poi scrivi un preventivo con + Preventivo.
+Number	Numero
+Once issued it takes the next number and its entry is posted: it can no longer be changed or deleted, only corrected with a credit note.	Una volta emessa prende il numero successivo e la sua registrazione va in contabilità: non si può più cambiare né eliminare, solo rettificare con una nota di credito.
+Open	Apri
+Optional: each series is numbered from 1 every year	Facoltativa: ogni serie è numerata da 1 ogni anno
+Price	Prezzo
+Price before tax	Prezzo senza IVA
+Quantity	Quantità
+Quote	Preventivo
+Quotes	Preventivi
+Quotes and invoices	Preventivi e fatture
+Receivables	Crediti verso clienti
+Sent	Inviato
+Series	Serie
+Tax %	IVA %
+Tax code	Codice fiscale
+Tax rate %	Aliquota IVA %
+Tax {rate}% on {base}: {amount}	IVA {rate}% su {base}: {amount}
+Tax {rate}%: {amount}	IVA {rate}%: {amount}
+The quotes and invoices cannot be read: {error}	Non si riescono a leggere preventivi e fatture: {error}
+This quote became an invoice: open it	Questo preventivo è diventato una fattura: aprila
+Total: {amount}	Totale: {amount}
+Unit	Unità
+VAT number	Partita IVA
+VAT payable	IVA a debito
+"{kind}" is not a kind of document: use quote, invoice or credit_note	"{kind}" non è un tipo di documento: usa quote, invoice o credit_note
+"{name}" has {n} documents: a customer with quotes or invoices is kept	"{name}" ha documenti ({n}): un cliente con preventivi o fatture resta
+"{status}" is not a status: use draft, sent, accepted, declined or issued	"{status}" non è uno stato: usa draft, sent, accepted, declined o issued
+"{value}" is not a valid {name}	"{value}" non è valido come {name}
+a credit note cannot come before its invoice	una nota di credito non può precedere la sua fattura
+a credit note corrects an issued invoice	una nota di credito rettifica una fattura emessa
+a credit note is for the customer of its invoice	una nota di credito è per il cliente della sua fattura
+a credit note is made from its invoice: use credit_note	una nota di credito si crea dalla sua fattura: usa credit_note
+a document has at most {n} lines	un documento ha al massimo {n} righe
+a document needs at least one line	un documento deve avere almeno una riga
+a quote is a draft, sent, accepted or declined	un preventivo è in bozza, inviato, accettato o rifiutato
+a quote is not issued: make an invoice of it	un preventivo non si emette: crea una fattura da questo
+address	indirizzo
+an issued invoice cannot be changed: it is corrected with a credit note	una fattura emessa non si può cambiare: si rettifica con una nota di credito
+an issued invoice cannot be deleted: it is corrected with a credit note	una fattura emessa non si può eliminare: si rettifica con una nota di credito
+choose the customer	scegli il cliente
+choose…	scegli…
+customer "{name}" deleted	cliente "{name}" eliminato
+customer "{name}" not found	cliente "{name}" non trovato
+customer "{name}" saved	cliente "{name}" salvato
+description	descrizione
+discount	sconto
+document {id} not found	documento {id} non trovato
+draft	bozza
+draft {id}	bozza {id}
+email	email
+every line needs a category before it is issued: it says where the income goes	ogni riga ha bisogno di una categoria prima dell'emissione: dice dove va l'entrata
+h, pcs…	ore, pz…
+invoice {id} is already wholly credited	la fattura {id} è già stornata per intero
+item "{name}" deleted	articolo "{name}" eliminato
+item "{name}" not found	articolo "{name}" non trovato
+item "{name}" saved	articolo "{name}" salvato
+only a quote can be made into an invoice	solo un preventivo diventa una fattura
+only a quote has this status: an invoice is a draft until it is issued	solo un preventivo ha questo stato: una fattura è in bozza finché non viene emessa
+quantity	quantità
+series	serie
+tax code	codice fiscale
+tax rate	aliquota IVA
+the credit note is {total}, but only {left} of invoice {id} is left to credit	la nota di credito è di {total}, ma della fattura {id} restano da stornare solo {left}
+the customer needs a name	il cliente deve avere un nome
+the due date comes before the date of the document	la scadenza viene prima della data del documento
+the due date is not valid	la scadenza non è valida
+the entry is that of {document}: it is corrected with a credit note	la registrazione è quella di {document}: si rettifica con una nota di credito
+the invoice is not saved	la fattura non è salvata
+the item needs a name	l'articolo deve avere un nome
+the last one of the series was issued on {date}: give this one that date or a later one	l'ultimo documento della serie è stato emesso il {date}: dai a questo quella data o una successiva
+the quantity is too large	la quantità è troppo grande
+the quote became invoice {id}: it is kept as it was accepted	il preventivo è diventato la fattura {id}: resta com'era quando è stato accettato
+the quote is already invoice {id}	il preventivo è già la fattura {id}
+the quote was declined: mark it accepted first	il preventivo è stato rifiutato: prima segnalo come accettato
+the series cannot contain "/"	la serie non può contenere "/"
+the total must be above zero	il totale deve essere maggiore di zero
+the {what} is not valid text	{what}: testo non valido
+the {what} is too long: at most {n} characters	{what}: troppo lungo, al massimo {n} caratteri
+the {what} must be between 0 and 100%	{what}: deve essere tra 0 e 100%
+there is already a customer named "{name}"	c'è già un cliente di nome "{name}"
+there is already an item named "{name}"	c'è già un articolo di nome "{name}"
+unit	unità di misura
+{document} changed	Documento modificato: {document}
+{document} deleted	Documento eliminato: {document}
+{document} issued on {date}: {total}	{document} emessa il {date}: {total}
+{document} written	Documento scritto: {document}
+{document} written from the quote	Documento scritto dal preventivo: {document}
+{document}: {status}	{document}: {status}
+{kind} (draft {id})	{kind} (bozza {id})
+{kind} {id}	{kind} {id}
+{kind} {id} is already issued	{kind} {id} è già emessa
+{kind} {id} issued	{kind} {id} emessa
+{kind}, draft	{kind}, bozza
+⬅ All documents	⬅ Tutti i documenti
+Document saved	Documento salvato
+the category of every line must be one of income	la categoria di ogni riga dev'essere di entrata
+at {rate}% the credit note takes back more than is left of invoice {id}: {net} before tax and {tax} of tax	al {rate}% la nota di credito storna più di quanto resta della fattura {id}: {net} di imponibile e {tax} di imposta
+in {category} the credit note takes back more than is left of invoice {id}: {net} before tax	in {category} la nota di credito storna più di quanto resta della fattura {id}: {net} di imponibile
+the credit note takes back all that is left of invoice {id}: it must take back each category and each rate as they were invoiced	la nota di credito storna tutto quanto resta della fattura {id}: deve stornare ogni categoria e ogni aliquota come sono state fatturate
+The balances cannot be read: {error}	Non si possono leggere i saldi: {error}
+Current balance of {account}: {amount}	Saldo attuale di {account}: {amount}
+Balance over time	Saldo nel tempo
+Fold the chart	Chiudi il grafico
+Open the chart	Apri il grafico
+6 months	6 mesi
+1 year	1 anno
+2 years	2 anni
+5 years	5 anni
+Since the first transaction	Dal primo movimento
+Balance of an account over time	Saldo di un conto nel tempo
+There are no accounts yet.	Non ci sono ancora conti.

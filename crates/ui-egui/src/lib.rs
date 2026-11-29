@@ -7,6 +7,7 @@ mod envelopes;
 mod forecast;
 pub mod gui;
 mod investments;
+mod invoices;
 mod ledger;
 mod reconcile;
 mod rules;

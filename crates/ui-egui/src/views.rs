@@ -135,6 +135,9 @@ impl App {
                         if nav_item(ui, self.view == View::Scheduled, "📅", tr("Scheduled"), None).clicked() {
                             self.go(View::Scheduled);
                         }
+                        if nav_item(ui, self.view == View::Sales, "📋", tr("Quotes and invoices"), None).clicked() {
+                            self.go(View::Sales);
+                        }
                         ui.add_space(12.0);
                         small_caps(ui, tr("Organize"));
                         if nav_item(ui, self.view == View::Categories, "🏷", tr("Categories"), None).clicked() {
@@ -219,6 +222,9 @@ impl App {
             View::Rules => (tr("Automatic rules").into(), tr("They categorize imported transactions").into()),
             View::Scheduled => (tr("Scheduled").into(), tr("Recurring transactions and due dates").into()),
             View::Reconcile(a) => (tr("Reconcile").into(), self.account_name(a)),
+            View::Sales => {
+                (tr("Quotes and invoices").into(), tr("From the quote to the invoice, for your customers").into())
+            }
             View::Ledger => (
                 tr("Chart of accounts").into(),
                 tr("Double-entry ledger: every amount has a debit and a credit").into(),
@@ -600,7 +606,8 @@ impl App {
             Some(_) if avail.x < 1240.0 => 78.0,
             Some(_) => 44.0,
         };
-        let table_h = (avail.y - bottom_bar).max(120.0);
+        let chart = if account.is_some() { crate::investments::balance_chart_height(self.balances_open) } else { 0.0 };
+        let table_h = (avail.y - bottom_bar - chart).max(120.0);
         let mut open_edit: Option<Transaction> = None;
         let mut toggle_cleared: Option<(i64, bool)> = None;
         let mut delete: Option<Transaction> = None;
@@ -847,6 +854,9 @@ impl App {
             });
         }
 
+        if let Some(id) = account {
+            self.balance_chart(ui, id);
+        }
         if want_import {
             self.open_import(None);
         }
@@ -994,6 +1004,8 @@ impl App {
                 ui.add_space(6.0);
                 line_chart(ui, &r.net_worth, 200.0);
             });
+            ui.add_space(gap);
+            self.report_balance(ui);
             ui.add_space(gap);
             card(ui, |ui| {
                 ui.set_width(ui.available_width());

@@ -5,6 +5,7 @@ use crate::cards::CARD_SCHEMA;
 use crate::db::{Cents, Db, RENAMED, SCHEMA, SCHEMA_VERSION};
 use crate::envelopes::ENVELOPE_SCHEMA;
 use crate::i18n::{tr, trf};
+use crate::invoices::INVOICE_SCHEMA;
 use crate::layouts::LAYOUT_SCHEMA;
 use crate::ledger::{ADDED, CARD_ROW, Draft, LEDGER_SCHEMA, Line, OPENING, UNCATEGORIZED, normalize_currency, too_big};
 use crate::reconcile::{POSTING_IDS, RECONCILE_SCHEMA};
@@ -177,7 +178,8 @@ impl Db {
         let tenth = ninth && self.has_table("envelope_changes")?;
         let eleventh = tenth && self.has_table("valuations")?;
         let twelfth = eleventh && self.has_column("scheduled_items", "last_date")?;
-        let current = twelfth && self.has_column("scheduled_items", "end_by_times")?;
+        let thirteenth = twelfth && self.has_column("scheduled_items", "end_by_times")?;
+        let current = thirteenth && self.has_table("sale_documents")?;
         if current && !self.has_leftovers()? {
             return self.drop_leftovers();
         }
@@ -185,6 +187,7 @@ impl Db {
         let from = match (again, dated, current) {
             (false, _, _) => 1,
             (_, false, _) => 2,
+            (_, _, false) if thirteenth => 13,
             (_, _, false) if twelfth => 12,
             (_, _, false) if eleventh => 11,
             (_, _, false) if tenth => 10,
@@ -254,6 +257,7 @@ impl Db {
                 self.conn
                     .execute_batch("ALTER TABLE scheduled_items ADD COLUMN end_by_times INTEGER NOT NULL DEFAULT 0")?;
             }
+            self.conn.execute_batch(INVOICE_SCHEMA)?;
             Ok(())
         })();
         if done.is_err()
