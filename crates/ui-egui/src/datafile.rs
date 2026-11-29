@@ -320,7 +320,7 @@ impl App {
         if !news.is_empty() {
             self.toast = Some((news.join("\n"), now + 30.0));
         }
-        if self.dialog.is_none() && self.budget_edit.is_none() && self.rename_cat.is_none() && !self.sales.editing() {
+        if !self.editing() {
             // What the programs of other computers wrote may come in.
             self.file.hold = None;
         }
@@ -415,7 +415,7 @@ impl App {
             return;
         }
         let button = ui.add(egui::Button::new(text).frame(false));
-        if button.on_hover_text(tr("Open another file, synced folders…")).clicked() && self.dialog.is_none() {
+        if button.on_hover_text(tr("Open another file, synced folders…")).clicked() && !self.editing() {
             self.open_file_window();
         }
         let small = |ui: &mut Ui, text: String, color| {
@@ -460,14 +460,19 @@ impl App {
             let hover = format!("{}\n{} ({keys})", path.display(), tr("Open another file, synced folders…"));
             open = ui.button(text).on_hover_text(hover).clicked();
         });
-        if open && self.dialog.is_none() {
+        if open && !self.editing() {
             self.open_file_window();
         }
     }
 
-    /// Ctrl+O (⌘O on the Mac) opens the window of the data file, unless a form is open.
+    /// A form, or something typed in place, is open: what it holds would be lost with the file.
+    pub(crate) fn editing(&self) -> bool {
+        self.dialog.is_some() || self.budget_edit.is_some() || self.rename_cat.is_some() || self.sales.editing()
+    }
+
+    /// Ctrl+O (⌘O on the Mac) opens the window of the data file, unless something is being edited.
     pub(crate) fn file_shortcut(&mut self, ui: &mut Ui) {
-        if self.dialog.is_some() || self.file.window.is_some() || self.file.home.is_none() {
+        if self.editing() || self.file.window.is_some() || self.file.home.is_none() {
             return;
         }
         if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::O)) {
@@ -998,6 +1003,10 @@ mod tests {
         press(&mut app);
         assert!(app.file.window.is_none(), "a form that is open keeps the keys");
         app.dialog = None;
+        app.budget_edit = Some((1, "12".into()));
+        press(&mut app);
+        assert!(app.file.window.is_none(), "an amount being typed keeps the keys");
+        app.budget_edit = None;
         press(&mut app);
         assert!(app.file.window.is_some());
     }
