@@ -211,10 +211,12 @@ fn number(d: &Value) -> String {
 }
 
 fn print_document(d: &Value) {
+    // The id is what show, edit, convert and credit take.
     println!(
-        "{} {}  {}  {}  {}",
+        "{} {}  #{}  {}  {}  {}",
         kind(field(d, "kind")),
         number(d),
+        st(field(d, "id")),
         date(field(d, "date")),
         st(field(d, "customer")),
         status(field(d, "status"))

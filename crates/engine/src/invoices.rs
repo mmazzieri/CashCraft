@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS sale_documents (
     kind TEXT NOT NULL CHECK (kind IN ('quote','invoice','credit_note')),
     status TEXT NOT NULL CHECK (status IN ('draft','sent','accepted','declined','issued')),
     customer_id INTEGER NOT NULL REFERENCES customers(id),
+    customer_name TEXT,
     series TEXT NOT NULL DEFAULT '',
     year INTEGER,
     number INTEGER,
@@ -87,7 +88,8 @@ WHEN EXISTS (SELECT 1 FROM sale_documents WHERE id IN (OLD.document_id, NEW.docu
     AND (NEW.document_id IS NOT OLD.document_id OR NEW.position IS NOT OLD.position
          OR NEW.description IS NOT OLD.description OR NEW.unit IS NOT OLD.unit OR NEW.quantity IS NOT OLD.quantity
          OR NEW.unit_price IS NOT OLD.unit_price OR NEW.discount IS NOT OLD.discount OR NEW.tax_rate IS NOT OLD.tax_rate
-         OR NEW.category_id IS NOT NULL AND NEW.category_id IS NOT OLD.category_id)
+         OR NEW.category_id IS NOT NULL AND NEW.category_id IS NOT OLD.category_id
+         OR NEW.category_id IS NULL AND EXISTS (SELECT 1 FROM categories WHERE id = OLD.category_id))
 BEGIN
     SELECT RAISE(ABORT, 'an issued invoice cannot be changed: it is corrected with a credit note');
 END;
@@ -261,6 +263,12 @@ pub struct Totals {
     pub total: Cents,
 }
 
+/// What an invoice still has to be credited: in all, and before tax and in tax by rate.
+struct Left {
+    total: Cents,
+    by_rate: BTreeMap<i64, (Cents, Cents)>,
+}
+
 /// What a document says, to write it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DocDraft {
@@ -394,7 +402,7 @@ fn as_cents(v: i128) -> Result<Cents> {
 /// The amount of a line before tax: quantity times price, less the discount, rounded to the cent.
 pub fn line_net(l: &DocLine) -> Result<Cents> {
     let gross = i128::from(l.quantity).checked_mul(i128::from(l.unit_price)).ok_or_else(too_big)?;
-    let kept = gross.checked_mul(i128::from(FULL - l.discount)).ok_or_else(too_big)?;
+    let kept = gross.checked_mul(i128::from(FULL) - i128::from(l.discount)).ok_or_else(too_big)?;
     as_cents(rounded(kept, 1000 * i128::from(FULL)).ok_or_else(too_big)?)
 }
 
@@ -483,7 +491,7 @@ struct Head {
 }
 
 const HEAD: &str =
-    "SELECT d.id, d.kind, d.status, d.customer_id, c.name, d.series, d.year, d.number, d.date, d.due_date,
+    "SELECT d.id, d.kind, d.status, d.customer_id, COALESCE(d.customer_name, c.name), d.series, d.year, d.number, d.date, d.due_date,
         d.notes, d.quote_id, d.invoice_id, d.entry_id
     FROM sale_documents d JOIN customers c ON c.id = d.customer_id";
 
@@ -557,13 +565,9 @@ impl Db {
         let email = clean(&c.email, MAX_NAME, tr("email"))?;
         let notes = clean(&c.notes, MAX_TEXT, tr("notes"))?;
         self.atomically(|| {
-            let taken: Option<i64> = self
-                .conn
-                .query_row("SELECT id FROM customers WHERE name=?1 COLLATE NOCASE AND id<>?2", params![name, c.id], |r| {
-                    r.get(0)
-                })
-                .optional()?;
-            if taken.is_some() {
+            // The same comparison as `find_customer`, so that a name finds one customer only.
+            let key = name.to_lowercase();
+            if self.customers()?.iter().any(|x| x.id != c.id && x.name.to_lowercase() == key) {
                 bail!(trf("there is already a customer named \"{name}\"", &[("name", &name)]));
             }
             if c.id == 0 {
@@ -650,15 +654,9 @@ impl Db {
             if let Some(c) = i.category_id {
                 self.category_ledger(Some(c))?;
             }
-            let taken: Option<i64> = self
-                .conn
-                .query_row(
-                    "SELECT id FROM sale_items WHERE name=?1 COLLATE NOCASE AND id<>?2",
-                    params![name, i.id],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            if taken.is_some() {
+            // The same comparison as `find_sale_item`, so that a name finds one item only.
+            let key = name.to_lowercase();
+            if self.sale_items()?.iter().any(|x| x.id != i.id && x.name.to_lowercase() == key) {
                 bail!(trf("there is already an item named \"{name}\"", &[("name", &name)]));
             }
             if i.id == 0 {
@@ -1022,9 +1020,28 @@ impl Db {
             if date < inv.date {
                 bail!(tr("a credit note cannot come before its invoice"));
             }
-            if self.credit_left(&inv)? <= 0 {
+            if self.credit_left(&inv)?.total <= 0 {
                 bail!(trf("invoice {id} is already wholly credited", &[("id", &inv.label)]));
             }
+            // Each line of an issued credit note takes back one line of the invoice that is the same.
+            let mut credited: Vec<DocLine> = Vec::new();
+            for id in &inv.credit_note_ids {
+                if self.head(*id)?.status == Status::Issued {
+                    credited.extend(self.doc_lines(*id)?);
+                }
+            }
+            let all: Vec<DocLine> = inv.lines.into_iter().map(|l| l.line).collect();
+            let mut left = Vec::new();
+            for l in &all {
+                match credited.iter().position(|c| c == l) {
+                    Some(i) => {
+                        credited.swap_remove(i);
+                    }
+                    None => left.push(l.clone()),
+                }
+            }
+            // Credited by amounts rather than by lines: the user writes what is left.
+            let lines = if left.is_empty() { all } else { left };
             let d = DocDraft {
                 customer_id: inv.customer_id,
                 series: inv.series.clone(),
@@ -1034,18 +1051,27 @@ impl Db {
                     "Corrects invoice {id} of {date}",
                     &[("id", &inv.label), ("date", &crate::money::fmt_date(inv.date))],
                 ),
-                lines: inv.lines.into_iter().map(|l| l.line).collect(),
+                lines,
             };
             self.insert_document(DocKind::CreditNote, &d, None, Some(invoice))
         })
     }
 
-    /// What an invoice still has that credit notes can take back.
-    fn credit_left(&self, inv: &Document) -> Result<Cents> {
-        let mut left = inv.totals.total;
+    /// What an invoice still has that credit notes can take back: in all, and before tax and in tax at each rate.
+    fn credit_left(&self, inv: &Document) -> Result<Left> {
+        let mut left = Left { total: inv.totals.total, by_rate: BTreeMap::new() };
+        for t in &inv.totals.taxes {
+            left.by_rate.insert(t.tax_rate, (t.net, t.tax));
+        }
         for id in &inv.credit_note_ids {
             if self.head(*id)?.status == Status::Issued {
-                left = left.checked_sub(totals(&self.doc_lines(*id)?)?.total).ok_or_else(too_big)?;
+                let t = totals(&self.doc_lines(*id)?)?;
+                left.total = left.total.checked_sub(t.total).ok_or_else(too_big)?;
+                for x in &t.taxes {
+                    let slot = left.by_rate.entry(x.tax_rate).or_default();
+                    slot.0 = slot.0.checked_sub(x.net).ok_or_else(too_big)?;
+                    slot.1 = slot.1.checked_sub(x.tax).ok_or_else(too_big)?;
+                }
             }
         }
         Ok(left)
@@ -1070,29 +1096,63 @@ impl Db {
             if lines.is_empty() {
                 bail!(tr("a document needs at least one line"));
             }
-            if lines.iter().any(|l| l.category_id.is_none()) {
-                bail!(tr("every line needs a category before it is issued: it says where the income goes"));
-            }
             let t = totals(&lines)?;
             if t.total <= 0 {
                 bail!(tr("the total must be above zero"));
             }
+            // A line without a category is allowed only to take back one of an invoice whose category was deleted,
+            // whose posting is now on *Uncategorized*.
+            let mut uncategorized_ok = false;
             if h.kind == DocKind::CreditNote {
                 let inv_id = h.invoice_id.ok_or_else(|| anyhow!(tr("a credit note corrects an issued invoice")))?;
                 let inv = self.document(inv_id)?;
                 if inv.status != Status::Issued {
                     bail!(tr("a credit note corrects an issued invoice"));
                 }
+                if h.date < inv.date {
+                    bail!(tr("a credit note cannot come before its invoice"));
+                }
+                uncategorized_ok = inv.lines.iter().any(|l| l.line.category_id.is_none());
                 let left = self.credit_left(&inv)?;
-                if t.total > left {
+                if t.total > left.total {
                     bail!(trf(
                         "the credit note is {total}, but only {left} of invoice {id} is left to credit",
                         &[
                             ("total", &crate::money::fmt_eur(t.total)),
-                            ("left", &crate::money::fmt_eur(left)),
+                            ("left", &crate::money::fmt_eur(left.total)),
                             ("id", &inv.label)
                         ]
                     ));
+                }
+                for x in &t.taxes {
+                    let (net, tax) = left.by_rate.get(&x.tax_rate).copied().unwrap_or_default();
+                    if x.net > net || x.tax > tax {
+                        bail!(trf(
+                            "at {rate}% the credit note takes back more than is left of invoice {id}: {net} before tax and {tax} of tax",
+                            &[
+                                ("rate", &fmt_decimal(x.tax_rate, RATE_PLACES)),
+                                ("id", &inv.label),
+                                ("net", &crate::money::fmt_eur(net)),
+                                ("tax", &crate::money::fmt_eur(tax))
+                            ]
+                        ));
+                    }
+                }
+            }
+            for l in &lines {
+                match l.category_id {
+                    None if uncategorized_ok => {}
+                    None => bail!(tr("every line needs a category before it is issued: it says where the income goes")),
+                    Some(c) => {
+                        let class: String = self.conn.query_row(
+                            "SELECT class FROM ledger_accounts WHERE id=?1",
+                            [self.category_ledger(Some(c))?],
+                            |r| r.get(0),
+                        )?;
+                        if class != "income" {
+                            bail!(tr("the category of every line must be one of income"));
+                        }
+                    }
                 }
             }
             let year = h.date.year();
@@ -1152,8 +1212,8 @@ impl Db {
                 Draft { id: None, date: d2s(h.date), payee: h.customer.clone(), memo, opening: None, lines: postings };
             let (entry, _) = self.save_entry(&draft)?;
             self.conn.execute(
-                "UPDATE sale_documents SET status='issued', year=?2, number=?3, entry_id=?4 WHERE id=?1",
-                params![id, year, number, entry],
+                "UPDATE sale_documents SET status='issued', year=?2, number=?3, entry_id=?4, customer_name=?5 WHERE id=?1",
+                params![id, year, number, entry, h.customer],
             )?;
             self.document(id)
         })

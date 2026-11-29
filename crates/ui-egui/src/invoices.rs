@@ -97,6 +97,39 @@ impl LineForm {
     }
 }
 
+impl SalesState {
+    /// Changes the language with `switch`, writing again in it the numbers and dates being typed, so that each keeps
+    /// the value it had: "1.234" is a thousand in Italian and one point two in English. What cannot be read is left.
+    pub fn switch_language(&mut self, switch: impl FnOnce()) {
+        let lines: Vec<Option<DocLine>> =
+            self.form.iter().flat_map(|f| &f.lines).map(|l| if l.is_blank() { None } else { l.read().ok() }).collect();
+        let dates = self.form.as_ref().map(|f| (parse_date(&f.date), parse_date(&f.due)));
+        let item = self.item.as_ref().and_then(|i| i.read().ok().map(|x| (x.unit_price, x.tax_rate)));
+        switch();
+        if let Some(f) = self.form.as_mut() {
+            for (form, read) in f.lines.iter_mut().zip(lines) {
+                if let Some(l) = read {
+                    *form = LineForm::of(&l);
+                }
+            }
+            if let Some((date, due)) = dates {
+                if let Some(d) = date {
+                    f.date = fmt_date(d);
+                }
+                if let Some(d) = due {
+                    f.due = fmt_date(d);
+                }
+            }
+        }
+        if let (Some(i), Some((price, tax))) = (self.item.as_mut(), item) {
+            if !i.price.trim().is_empty() {
+                i.price = fmt_plain(price);
+            }
+            i.tax = fmt_decimal(tax, RATE_PLACES);
+        }
+    }
+}
+
 /// A document as it is shown and typed.
 #[derive(Clone, Debug)]
 pub struct DocForm {
@@ -590,30 +623,39 @@ impl App {
     /// Does what a button of the form asked; an error stays in the form.
     fn form_action(&mut self, ui: &Ui, a: Action) {
         let Some(f) = self.sales.form.clone() else { return };
+        // The id a new document took when it was saved, kept when what follows fails, so that it is not saved twice.
+        let saved = std::cell::Cell::new(None);
+        let save = |f: &DocForm| -> Result<i64> {
+            let id = f.save(&self.db)?;
+            saved.set(Some(id));
+            Ok(id)
+        };
         let done = (|| -> Result<(Option<i64>, String)> {
             Ok(match a {
                 Action::Close => (None, String::new()),
                 Action::Open(id) => (Some(id), String::new()),
                 Action::Save => (Some(f.save(&self.db)?), tr("Document saved").to_string()),
                 Action::Status(s) => {
-                    let id = f.save(&self.db)?;
+                    let id = save(&f)?;
                     self.db.set_quote_status(id, s)?;
                     (Some(id), s.label().to_string())
                 }
                 Action::Issue => {
-                    let id = f.save(&self.db)?;
+                    let id = save(&f)?;
                     let d = self.db.issue_document(id)?;
                     let message = trf("{kind} {id} issued", &[("kind", &d.kind.label()), ("id", &d.label)]);
                     (Some(id), message)
                 }
                 Action::Invoice => {
-                    let id = f.save(&self.db)?;
+                    let id = save(&f)?;
                     let inv = self.db.invoice_from_quote(id, db::today(), false)?;
                     (Some(inv), tr("Draft invoice written: check it, then issue it").to_string())
                 }
                 Action::Credit => {
                     let id = f.id.ok_or_else(|| anyhow!(tr("the invoice is not saved")))?;
-                    let note = self.db.credit_note_for(id, db::today())?;
+                    // Not before the invoice, whose date may be ahead of today.
+                    let date = self.db.document(id)?.date.max(db::today());
+                    let note = self.db.credit_note_for(id, date)?;
                     (Some(note), tr("Draft credit note written: change the lines to credit part of it").to_string())
                 }
                 Action::Delete => {
@@ -633,9 +675,15 @@ impl App {
                 }
             }
             Err(e) => {
+                if saved.get().is_some() {
+                    self.sales.read = None;
+                }
                 if let Some(f) = self.sales.form.as_mut() {
                     f.error = error_text(&e);
                     f.confirm_issue = false;
+                    if let Some(id) = saved.get() {
+                        f.id = Some(id);
+                    }
                 }
             }
         }

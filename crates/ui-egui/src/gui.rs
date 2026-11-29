@@ -1113,7 +1113,7 @@ impl App {
         let r = self.db.set_meta(i18n::META_KEY, l.map_or("system", Lang::code));
         if r.is_ok() {
             self.language = l;
-            i18n::set_lang(l.unwrap_or_else(Lang::from_system));
+            self.sales.switch_language(|| i18n::set_lang(l.unwrap_or_else(Lang::from_system)));
             // An amount being typed could mean something else in the new language.
             self.budget_edit = None;
             self.new_budget.1.clear();

@@ -119,7 +119,8 @@ pub(crate) const PROFIT_AND_LOSS: &str = "l.class IN ('income','expense')";
 
 /// The postings that count from ?1 to ?2, each with how many of them its entry has (`n`).
 pub(crate) const COUNTED: &str = "WITH counted AS (
-    SELECT l.category_id, l.class, p.amount, COUNT(*) OVER (PARTITION BY p.entry_id) AS n
+    SELECT l.category_id, l.class, p.amount, COUNT(*) OVER (PARTITION BY p.entry_id) AS n,
+        EXISTS (SELECT 1 FROM sale_documents s WHERE s.entry_id = p.entry_id) AS sale
     FROM journal_postings p JOIN entries e ON e.id=p.entry_id JOIN ledger_accounts l ON l.id=p.ledger_account_id
     WHERE l.class IN ('income','expense') AND e.date>=?1 AND e.date<=?2)";
 
@@ -1003,7 +1004,14 @@ impl Db {
                 .conn
                 .query_row("SELECT entry_id FROM journal_postings WHERE id=?1", [posting], |r| r.get(0))
                 .optional()?;
-            let mut d = self.load_draft(entry.ok_or_else(|| no_posting(posting))?)?;
+            let entry = entry.ok_or_else(|| no_posting(posting))?;
+            if let Some(doc) = self.document_of_entry(entry)? {
+                bail!(trf(
+                    "the entry is that of {document}: it is corrected with a credit note",
+                    &[("document", &doc)]
+                ));
+            }
+            let mut d = self.load_draft(entry)?;
             let account = self.category_ledger(category)?;
             for l in d.lines.iter_mut().filter(|l| l.id == Some(posting)) {
                 let row = self.ledger_row(l.account)?;

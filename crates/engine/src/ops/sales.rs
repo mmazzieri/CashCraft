@@ -307,6 +307,15 @@ fn status_arg(a: &Value) -> Result<Option<Status>> {
 
 /// `None` when `name` is not an operation of this module.
 pub(super) fn call(db: &Db, name: &str, a: &Value) -> Result<Option<Value>> {
+    // A change of some fields reads the rest and writes them back: both under the same lock, so that what another
+    // program wrote in between is not written over.
+    if matches!(name, "save_customer" | "save_item" | "update_document") {
+        return db.atomically(|| answer(db, name, a));
+    }
+    answer(db, name, a)
+}
+
+fn answer(db: &Db, name: &str, a: &Value) -> Result<Option<Value>> {
     Ok(Some(match name {
         "list_customers" => json!({"customers": db.customers()?}),
         "save_customer" => {

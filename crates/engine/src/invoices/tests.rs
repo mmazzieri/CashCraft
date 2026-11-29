@@ -73,7 +73,11 @@ fn tax_is_worked_out_on_the_sum_of_each_rate() {
     assert_eq!(t.net + t.tax, t.total);
     assert_eq!(t.taxes.iter().map(|x| x.net).sum::<Cents>(), t.net);
     let discounted = DocLine { discount: 1000, ..line("e", "3", 1000, "0") };
-    assert!(line_net(&discounted).unwrap() < 3000);
+    assert_eq!(line_net(&discounted).unwrap(), 2700);
+    // A discount from outside the bounds is an error, never an overflow.
+    for discount in [i64::MIN, i64::MAX] {
+        assert!(line_net(&DocLine { discount, ..line("f", "1", 1, "0") }).is_err());
+    }
 }
 
 #[test]
@@ -131,6 +135,7 @@ fn numbers_have_no_gap_after_drafts_are_deleted() {
         })
         .unwrap();
     assert_eq!(db.issue_document(other).unwrap().label, "1/B/2027");
+    assert_sound(&db, "numbered");
 }
 
 #[test]
@@ -143,6 +148,7 @@ fn an_invoice_cannot_be_dated_before_the_last_one_of_its_series() {
     assert!(db.document(early).unwrap().number.is_none());
     db.update_document(early, &draft(customer, "2026-05-10", vec![line("x", "1", 100, "0")])).unwrap();
     assert_eq!(db.issue_document(early).unwrap().number, Some(2));
+    assert_sound(&db, "in order");
 }
 
 #[test]
@@ -176,6 +182,12 @@ fn an_issued_invoice_is_neither_changed_nor_deleted() {
     assert!(db.delete_document(id).is_err());
     assert!(db.issue_document(id).is_err());
     assert!(db.delete_entry(inv.entry_id.unwrap()).is_err());
+    // Its income stays in the category the invoice says.
+    let entry = db.entry(inv.entry_id.unwrap()).unwrap();
+    let other = db.insert_category("Other", None, true).unwrap();
+    for p in &entry.postings {
+        assert!(db.set_posting_category(p.id, Some(other)).is_err());
+    }
     // Not even another program that writes to the file.
     for sql in [
         "DELETE FROM sale_documents",
@@ -183,6 +195,7 @@ fn an_issued_invoice_is_neither_changed_nor_deleted() {
         "UPDATE sale_lines SET unit_price = 1",
         "DELETE FROM sale_lines",
         "DELETE FROM entries",
+        "UPDATE sale_lines SET category_id = NULL",
     ] {
         assert!(db.conn.execute_batch(sql).is_err(), "{sql}");
     }
@@ -268,6 +281,7 @@ fn quotes_are_numbered_at_once_and_change_status() {
     assert!(db.set_quote_status(a, Status::Declined).is_err());
     let quotes = db.documents(&DocFilter { kind: Some(DocKind::Quote), ..Default::default() }).unwrap();
     assert_eq!(quotes.iter().find(|q| q.id == a).unwrap().made_invoice_id, Some(inv));
+    assert_sound(&db, "quoted");
 }
 
 #[test]
@@ -275,6 +289,9 @@ fn customers_and_items() {
     let (db, customer, category) = books();
     assert!(db.save_customer(&Customer { name: "studio rossi".into(), ..Default::default() }).is_err());
     assert!(db.save_customer(&Customer { name: " ".into(), ..Default::default() }).is_err());
+    // Names are told apart as they are looked up, beyond ASCII too.
+    db.save_customer(&Customer { name: "Élan".into(), ..Default::default() }).unwrap();
+    assert!(db.save_customer(&Customer { name: "élan".into(), ..Default::default() }).is_err());
     assert_eq!(db.find_customer("STUDIO ROSSI").unwrap().id, customer);
     let item = db
         .save_sale_item(&Item {
@@ -305,4 +322,97 @@ fn clearing_the_accounts_keeps_the_invoices() {
     db.clear_accounts().unwrap();
     assert!(db.document(id).unwrap().entry_id.is_some());
     assert_sound(&db, "cleared");
+}
+
+#[test]
+fn a_credit_note_takes_back_each_rate_as_it_was_invoiced() {
+    let (db, customer, _) = books();
+    let id = db.create_invoice(&draft(customer, "2026-02-01", vec![line("Work", "1", 10000, "22")])).unwrap();
+    let inv = db.issue_document(id).unwrap();
+    let credit = db.credit_note_for(id, day("2026-02-10")).unwrap();
+    // The same total with no tax would leave the tax payable and take too much income back.
+    db.update_document(credit, &draft(customer, "2026-02-10", vec![line("Work", "1", inv.totals.total, "0")])).unwrap();
+    assert!(db.issue_document(credit).is_err());
+    // Nor can it be dated before the invoice once it is changed.
+    db.update_document(credit, &draft(customer, "2026-01-31", vec![line("Work", "1", 10000, "22")])).unwrap();
+    assert!(db.issue_document(credit).is_err());
+    db.update_document(credit, &draft(customer, "2026-02-01", vec![line("Work", "1", 10000, "22")])).unwrap();
+    db.issue_document(credit).unwrap();
+    assert_eq!((balance_of(&db, RECEIVABLES), balance_of(&db, VAT_PAYABLE)), (0, 0));
+    assert_sound(&db, "by rate");
+}
+
+#[test]
+fn the_next_credit_note_has_the_lines_still_to_credit() {
+    let (db, customer, _) = books();
+    let lines = vec![line("Work", "1", 10000, "0"), line("Work", "1", 10000, "0")];
+    let id = db.create_invoice(&draft(customer, "2026-02-01", lines)).unwrap();
+    db.issue_document(id).unwrap();
+    let first = db.credit_note_for(id, day("2026-02-10")).unwrap();
+    db.update_document(first, &draft(customer, "2026-02-10", vec![line("Work", "1", 10000, "0")])).unwrap();
+    db.issue_document(first).unwrap();
+    let second = db.credit_note_for(id, day("2026-02-11")).unwrap();
+    assert_eq!(db.document(second).unwrap().lines.len(), 1);
+    db.issue_document(second).unwrap();
+    assert_eq!(balance_of(&db, RECEIVABLES), 0);
+    assert_sound(&db, "two credits");
+}
+
+#[test]
+fn an_invoice_whose_category_went_is_still_credited() {
+    let (db, customer, category) = books();
+    let id = db.create_invoice(&draft(customer, "2026-02-01", vec![line("Work", "1", 10000, "22")])).unwrap();
+    db.issue_document(id).unwrap();
+    db.delete_category(category).unwrap();
+    let credit = db.credit_note_for(id, day("2026-02-10")).unwrap();
+    db.issue_document(credit).unwrap();
+    assert_eq!(balance_of(&db, RECEIVABLES), 0);
+    assert_eq!(balance_of(&db, crate::ledger::UNCATEGORIZED), 0);
+    // A new invoice still needs a category on every line.
+    let later = db
+        .create_invoice(&draft(customer, "2026-02-11", vec![DocLine { category_id: None, ..line("x", "1", 100, "0") }]))
+        .unwrap();
+    assert!(db.issue_document(later).is_err());
+    assert_sound(&db, "credited after the category went");
+}
+
+#[test]
+fn a_sale_goes_to_a_category_of_income() {
+    let (db, customer, _) = books();
+    let rent = db.insert_category("Rent", None, false).unwrap();
+    let id = db
+        .create_invoice(&draft(
+            customer,
+            "2026-02-01",
+            vec![DocLine { category_id: Some(rent), ..line("x", "1", 100, "0") }],
+        ))
+        .unwrap();
+    assert!(db.issue_document(id).is_err());
+    assert!(db.entries(&Default::default()).unwrap().is_empty());
+}
+
+#[test]
+fn a_credit_note_lowers_the_income_of_its_month() {
+    let (db, customer, _) = books();
+    let id = db.create_invoice(&draft(customer, "2026-02-01", vec![line("Work", "1", 10000, "0")])).unwrap();
+    db.issue_document(id).unwrap();
+    let credit = db.credit_note_for(id, day("2026-03-01")).unwrap();
+    db.issue_document(credit).unwrap();
+    let months = db.monthly_totals(2, day("2026-03-31")).unwrap();
+    assert_eq!(months.iter().map(|m| (m.income, m.expense)).collect::<Vec<_>>(), [(10000, 0), (-10000, 0)]);
+}
+
+#[test]
+fn an_issued_invoice_keeps_the_name_it_was_issued_to() {
+    let (db, customer, _) = books();
+    let id = db.create_invoice(&draft(customer, "2026-02-01", vec![line("Work", "1", 100, "0")])).unwrap();
+    let draft_id = db.create_invoice(&draft(customer, "2026-02-02", vec![line("Work", "1", 100, "0")])).unwrap();
+    db.issue_document(id).unwrap();
+    let mut c = db.customer(customer).unwrap();
+    c.name = "Rossi & Partners".into();
+    db.save_customer(&c).unwrap();
+    assert_eq!(db.document(id).unwrap().customer, "Studio Rossi");
+    assert_eq!(db.document(draft_id).unwrap().customer, "Rossi & Partners");
+    let listed = db.documents(&DocFilter::default()).unwrap();
+    assert_eq!(listed.iter().find(|d| d.id == id).unwrap().customer, "Studio Rossi");
 }

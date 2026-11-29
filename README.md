@@ -132,8 +132,9 @@ On macOS, drag CashCraft to Applications. Until a release is signed with a Devel
     cashcraft-cli ledger post -l "Main account=1500" -l "Taxes=500" -l "Salary=-2000" -p "Pay"
     cashcraft-cli ledger trial-balance
     cashcraft-cli invoices customer --name "Studio Rossi"
+    cashcraft-cli invoices item --name Hour --unit h --price 60 --tax 22 --category Salary
     cashcraft-cli invoices quote --customer "Studio Rossi" --line "Design|2|150|22|0|Salary" --line "@Hour|3"
-    cashcraft-cli invoices convert 1 --issue          # the quote becomes invoice 1/2026; invoices credit <id>
+    cashcraft-cli invoices convert <id> --issue       # the id after # above: the quote becomes invoice 1/2026
     cashcraft-cli tools                     # every operation, as in MCP
     cashcraft-cli call list_accounts '{}'   # any operation with JSON arguments
 

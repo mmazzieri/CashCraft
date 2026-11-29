@@ -1318,9 +1318,9 @@ impl Db {
             let (inc, exp): (i64, i64) = self.conn.query_row(
                 &format!(
                     "{COUNTED} SELECT
-                        COALESCE(SUM(CASE WHEN CASE c.n WHEN 1 THEN c.amount<0 ELSE c.class='income' END
+                        COALESCE(SUM(CASE WHEN CASE WHEN c.n=1 AND NOT c.sale THEN c.amount<0 ELSE c.class='income' END
                                      THEN -c.amount END),0),
-                        COALESCE(SUM(CASE WHEN CASE c.n WHEN 1 THEN c.amount>0 ELSE c.class='expense' END
+                        COALESCE(SUM(CASE WHEN CASE WHEN c.n=1 AND NOT c.sale THEN c.amount>0 ELSE c.class='expense' END
                                      THEN c.amount END),0)
                      FROM counted c"
                 ),
