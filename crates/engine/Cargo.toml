@@ -19,6 +19,8 @@ test-support = ["dep:flate2"]
 anyhow.workspace = true
 chrono.workspace = true
 craft-xls.workspace = true
+craft-xml.workspace = true
+craft-zip.workspace = true
 csv.workspace = true
 encoding_rs.workspace = true
 flate2 = { workspace = true, optional = true }

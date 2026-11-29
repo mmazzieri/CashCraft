@@ -37,7 +37,8 @@
   ([docs/investments.md](docs/investments.md)).
 - **Quotes and invoices**: customers, items and services, quotes with lines, discounts and taxes; a quote becomes an
   invoice in one step, an invoice takes the next number of its series only when it is issued, so there are no gaps,
-  and an issued one is corrected with a credit note. Issuing posts what the customer owes, the income and the VAT
+  and an issued one is corrected with a credit note. Issuing posts what the customer owes, the income and the VAT.
+  Invoices sent through an invoicing service are imported from their electronic invoice files
   ([docs/invoices.md](docs/invoices.md)).
 - **Overview, reports and budgets**: income vs. spending by month, spending by category,
   net worth over time, monthly budgets per category with progress bars, or a zero-based budget with envelopes
@@ -136,6 +137,7 @@ On macOS, drag CashCraft to Applications. Until a release is signed with a Devel
     cashcraft-cli invoices item --name Hour --unit h --price 60 --tax 22 --category Salary
     cashcraft-cli invoices quote --customer "Studio Rossi" --line "Design|2|150|22|0|Salary" --line "@Hour|3"
     cashcraft-cli invoices convert <id> --issue       # the id after # above: the quote becomes invoice 1/2026
+    cashcraft-cli invoices import export.zip --category Fees --dry-run   # electronic invoices sent elsewhere
     cashcraft-cli tools                     # every operation, as in MCP
     cashcraft-cli call list_accounts '{}'   # any operation with JSON arguments
 

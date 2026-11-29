@@ -170,3 +170,45 @@ fn duplicate_opens_a_copy_of_what_is_on_screen() {
     assert_eq!((again.status, again.label.is_empty(), again.totals.total), (Status::Draft, true, 24_400));
     draw(&mut app);
 }
+
+/// A fee note of a made-up customer, as an invoicing service writes it.
+fn fee_note() -> String {
+    "<?xml version=\"1.0\" encoding=\"utf-8\"?>
+<p:FatturaElettronica versione=\"FPR12\" xmlns:p=\"http://ivaservizi.agenziaentrate.gov.it/docs/xsd/fatture/v1.2\">
+<FatturaElettronicaHeader xmlns=\"\"><CessionarioCommittente><DatiAnagrafici><CodiceFiscale>AAAAAA00A00A000A</CodiceFiscale>
+<Anagrafica><Denominazione>Cliente Esempio</Denominazione></Anagrafica></DatiAnagrafici></CessionarioCommittente></FatturaElettronicaHeader>
+<FatturaElettronicaBody xmlns=\"\"><DatiGenerali><DatiGeneraliDocumento><TipoDocumento>TD06</TipoDocumento><Divisa>EUR</Divisa>
+<Data>2026-03-02</Data><Numero>FPR 1/26</Numero><DatiCassaPrevidenziale><TipoCassa>TC04</TipoCassa><AlCassa>4.00</AlCassa>
+<ImportoContributoCassa>4.00</ImportoContributoCassa><AliquotaIVA>0.00</AliquotaIVA><Natura>N2.2</Natura></DatiCassaPrevidenziale><ImportoTotaleDocumento>104.00</ImportoTotaleDocumento>
+</DatiGeneraliDocumento></DatiGenerali><DatiBeniServizi><DettaglioLinee><NumeroLinea>1</NumeroLinea><Descrizione>Consulenza</Descrizione>
+<PrezzoUnitario>100.00</PrezzoUnitario><PrezzoTotale>100.00</PrezzoTotale><AliquotaIVA>0.00</AliquotaIVA><Natura>N2.2</Natura></DettaglioLinee></DatiBeniServizi>
+</FatturaElettronicaBody></p:FatturaElettronica>"
+        .to_string()
+}
+
+/// A file of electronic invoices is shown as it would be imported, and written only with the button; a second
+/// time it is in the books already and the button has nothing to do.
+#[test]
+fn electronic_invoices_are_previewed_then_imported() {
+    let mut app = app_with_customer();
+    let fees = app.db.category_by_path("Fees", true, true).unwrap();
+    app.reload();
+    let path = std::env::temp_dir().join(format!("cashcraft-einvoice-{}.xml", std::process::id()));
+    std::fs::write(&path, fee_note()).unwrap();
+    app.sales.tab = Tab::Invoices;
+    app.sales.import = Some(ImportForm::open(path.clone(), Some(fees)));
+    draw(&mut app);
+    let preview = app.sales.import.as_ref().and_then(|f| f.preview.clone()).unwrap().unwrap();
+    assert_eq!(preview.iter().map(|r| r.outcome).collect::<Vec<_>>(), ["new"]);
+    assert!(app.db.documents(&DocFilter::default()).unwrap().is_empty());
+    app.sales.import.clone().unwrap().run(&app.db, false).unwrap();
+    assert_eq!(app.db.documents(&DocFilter::default()).unwrap().len(), 1);
+    app.sales.import = Some(ImportForm::open(path.clone(), Some(fees)));
+    draw(&mut app);
+    let again = app.sales.import.as_ref().and_then(|f| f.preview.clone()).unwrap().unwrap();
+    assert!(again.iter().all(|r| r.outcome == "present"));
+    app.sales.tab = Tab::Quotes;
+    draw(&mut app);
+    assert!(app.sales.import.is_none());
+    let _ = std::fs::remove_file(path);
+}
