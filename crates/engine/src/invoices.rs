@@ -867,6 +867,27 @@ impl Db {
         Ok(())
     }
 
+    /// The next number an invoice of a series takes in a year.
+    pub(crate) fn next_invoice_number(&self, series: &str, year: i32) -> Result<i64> {
+        self.next_number(DocKind::Invoice, series, year)
+    }
+
+    /// The id and total of the issued invoice with a number, if the books have it.
+    pub(crate) fn issued_invoice(&self, series: &str, year: i32, number: i64) -> Result<Option<(i64, Cents)>> {
+        let id: Option<i64> = self
+            .conn
+            .query_row(
+                "SELECT id FROM sale_documents WHERE kind='invoice' AND status='issued' AND series=?1 AND year=?2 AND number=?3",
+                params![series, year, number],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match id {
+            Some(id) => Ok(Some((id, self.document(id)?.totals.total))),
+            None => Ok(None),
+        }
+    }
+
     /// The next number of a series in a year.
     fn next_number(&self, kind: DocKind, series: &str, year: i32) -> Result<i64> {
         let last: i64 = self.conn.query_row(

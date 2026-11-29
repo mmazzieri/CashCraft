@@ -32,6 +32,8 @@ Rust crates are listed with their licenses by `cargo deny list`; `cargo deny che
 | base64 | 0.22 | MIT OR Apache-2.0 |
 | winreg (Windows only) | 0.55 | MIT |
 | craft-xls (storytold/craft-libs) | 0.1.0, pinned commit | MIT OR Apache-2.0 |
+| craft-xml, craft-zip (storytold/craft-libs; electronic invoices) | 0.1.0, same pinned commit | MIT OR Apache-2.0 |
+| zip (through craft-zip, with typed-path, nix, constant_time_eq) | 9.9 | MIT; typed-path MIT OR Apache-2.0; nix MIT; constant_time_eq CC0-1.0 OR MIT-0 OR Apache-2.0 |
 | hayro-interpret, hayro-syntax (text of PDF files; no fonts or CMaps bundled; they use `unsafe` code of their own) | 0.7.0, 0.7.2, pinned | MIT OR Apache-2.0 |
 | kurbo | 0.13 | MIT OR Apache-2.0 |
 | epaint_default_fonts, flate2 (tests only) | 0.37, 1 | MIT OR Apache-2.0; fonts as below |

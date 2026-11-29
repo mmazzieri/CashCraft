@@ -1191,6 +1191,9 @@ impl App {
         self.envelopes.stale = true;
         self.values.read = None;
         self.sales.read = None;
+        if let Some(form) = self.sales.import.as_mut() {
+            form.preview = None;
+        }
         self.balances = None;
     }
 
