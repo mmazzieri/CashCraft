@@ -279,7 +279,8 @@ impl App {
             egui::Popup::close_all(ui.ctx());
             software::repaint_after(ui.ctx(), Duration::from_millis(50));
         }
-        let received = self.file.opening.as_ref().filter(|_| self.dialog.is_none()).map(|r| r.try_recv());
+        // Something being edited is finished first: the switch replaces everything the window holds.
+        let received = self.file.opening.as_ref().filter(|_| !self.editing()).map(|r| r.try_recv());
         match received {
             None | Some(Err(mpsc::TryRecvError::Empty)) => {}
             Some(Err(mpsc::TryRecvError::Disconnected)) => self.file.opening = None,
@@ -1009,6 +1010,32 @@ mod tests {
         app.budget_edit = None;
         press(&mut app);
         assert!(app.file.window.is_some());
+    }
+
+    #[test]
+    fn a_file_opened_meanwhile_waits_for_what_is_being_edited() {
+        let p = Place::new("wait-edit");
+        let ctx = egui::Context::default();
+        let old = p.0.join("books.db");
+        let home = p.home("one");
+        let o = open(&home, &old, Use::Direct, false).unwrap();
+        let mut app = App::of(o, home.clone(), old.clone(), Use::Direct, &ctx);
+        app.keep_in(&home, p.0.join("folder"), false);
+        // The window is closed and an amount is typed while the copy is made.
+        app.file.window = None;
+        app.budget_edit = Some((1, "12".into()));
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(3) {
+            frame(&ctx, &mut app, 1.0, true);
+            assert!(app.file.shared.is_none(), "the file changed under an amount being typed");
+            assert_eq!(app.budget_edit.as_ref().map(|b| b.1.as_str()), Some("12"));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        app.budget_edit = None;
+        until("opened", || {
+            frame(&ctx, &mut app, 2.0, true);
+            app.file.shared.is_some()
+        });
     }
 
     #[test]
