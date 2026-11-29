@@ -468,7 +468,11 @@ impl App {
 
     /// A form, or something typed in place, is open: what it holds would be lost with the file.
     pub(crate) fn editing(&self) -> bool {
-        self.dialog.is_some() || self.budget_edit.is_some() || self.rename_cat.is_some() || self.sales.editing()
+        self.dialog.is_some()
+            || self.budget_edit.is_some()
+            || self.rename_cat.is_some()
+            || !self.new_budget.1.is_empty()
+            || self.sales.editing()
     }
 
     /// Ctrl+O (⌘O on the Mac) opens the window of the data file, unless something is being edited.
