@@ -267,6 +267,14 @@ pub struct Totals {
 struct Left {
     total: Cents,
     by_rate: BTreeMap<i64, (Cents, Cents)>,
+    /// Before tax, on lines whose category was deleted.
+    uncategorized: Cents,
+}
+
+/// Whether a credited amount lies between nothing and what is left, on the side of what is left: it neither takes back
+/// more nor turns the sign.
+fn within(amount: Cents, left: Cents) -> bool {
+    if left >= 0 { (0..=left).contains(&amount) } else { (left..=0).contains(&amount) }
 }
 
 /// What a document says, to write it.
@@ -1059,13 +1067,24 @@ impl Db {
 
     /// What an invoice still has that credit notes can take back: in all, and before tax and in tax at each rate.
     fn credit_left(&self, inv: &Document) -> Result<Left> {
-        let mut left = Left { total: inv.totals.total, by_rate: BTreeMap::new() };
+        let uncategorized = |lines: &[DocLine]| -> Result<Cents> {
+            let n: i128 = lines
+                .iter()
+                .filter(|l| l.category_id.is_none())
+                .map(|l| line_net(l).map(i128::from))
+                .sum::<Result<_>>()?;
+            as_cents(n)
+        };
+        let all: Vec<DocLine> = inv.lines.iter().map(|l| l.line.clone()).collect();
+        let mut left = Left { total: inv.totals.total, by_rate: BTreeMap::new(), uncategorized: uncategorized(&all)? };
         for t in &inv.totals.taxes {
             left.by_rate.insert(t.tax_rate, (t.net, t.tax));
         }
         for id in &inv.credit_note_ids {
             if self.head(*id)?.status == Status::Issued {
-                let t = totals(&self.doc_lines(*id)?)?;
+                let lines = self.doc_lines(*id)?;
+                left.uncategorized = left.uncategorized.checked_sub(uncategorized(&lines)?).ok_or_else(too_big)?;
+                let t = totals(&lines)?;
                 left.total = left.total.checked_sub(t.total).ok_or_else(too_big)?;
                 for x in &t.taxes {
                     let slot = left.by_rate.entry(x.tax_rate).or_default();
@@ -1100,9 +1119,11 @@ impl Db {
             if t.total <= 0 {
                 bail!(tr("the total must be above zero"));
             }
-            // A line without a category is allowed only to take back one of an invoice whose category was deleted,
-            // whose posting is now on *Uncategorized*.
-            let mut uncategorized_ok = false;
+            // A line without a category is allowed only to take back, up to its amount, what an invoice had in a
+            // category that was deleted, whose posting is now on *Uncategorized*.
+            let uncategorized: i128 =
+                lines.iter().filter(|l| l.category_id.is_none()).map(|l| line_net(l).map(i128::from)).sum::<Result<_>>()?;
+            let mut uncategorized_left: Cents = 0;
             if h.kind == DocKind::CreditNote {
                 let inv_id = h.invoice_id.ok_or_else(|| anyhow!(tr("a credit note corrects an issued invoice")))?;
                 let inv = self.document(inv_id)?;
@@ -1112,8 +1133,8 @@ impl Db {
                 if h.date < inv.date {
                     bail!(tr("a credit note cannot come before its invoice"));
                 }
-                uncategorized_ok = inv.lines.iter().any(|l| l.line.category_id.is_none());
                 let left = self.credit_left(&inv)?;
+                uncategorized_left = left.uncategorized;
                 if t.total > left.total {
                     bail!(trf(
                         "the credit note is {total}, but only {left} of invoice {id} is left to credit",
@@ -1126,7 +1147,7 @@ impl Db {
                 }
                 for x in &t.taxes {
                     let (net, tax) = left.by_rate.get(&x.tax_rate).copied().unwrap_or_default();
-                    if x.net > net || x.tax > tax {
+                    if !within(x.net, net) || !within(x.tax, tax) {
                         bail!(trf(
                             "at {rate}% the credit note takes back more than is left of invoice {id}: {net} before tax and {tax} of tax",
                             &[
@@ -1139,9 +1160,14 @@ impl Db {
                     }
                 }
             }
+            if lines.iter().any(|l| l.category_id.is_none())
+                && (uncategorized_left == 0 || !within(as_cents(uncategorized)?, uncategorized_left))
+            {
+                bail!(tr("every line needs a category before it is issued: it says where the income goes"));
+            }
             for l in &lines {
                 match l.category_id {
-                    None if uncategorized_ok => {}
+                    None if uncategorized_left != 0 => {}
                     None => bail!(tr("every line needs a category before it is issued: it says where the income goes")),
                     Some(c) => {
                         let class: String = self.conn.query_row(

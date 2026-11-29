@@ -98,6 +98,11 @@ impl LineForm {
 }
 
 impl SalesState {
+    /// A form is open where something can be typed: what other computers write waits until it closes.
+    pub fn editing(&self) -> bool {
+        self.form.as_ref().is_some_and(|f| !f.read_only()) || self.customer.is_some() || self.item.is_some()
+    }
+
     /// Changes the language with `switch`, writing again in it the numbers and dates being typed, so that each keeps
     /// the value it had: "1.234" is a thousand in Italian and one point two in English. What cannot be read is left.
     pub fn switch_language(&mut self, switch: impl FnOnce()) {
@@ -138,6 +143,8 @@ pub struct DocForm {
     pub status: Status,
     pub label: String,
     pub customer: Option<i64>,
+    /// The name an issued document was issued to, which a later change of the customer does not change.
+    pub customer_name: String,
     pub date: String,
     pub due: String,
     pub series: String,
@@ -162,6 +169,7 @@ impl DocForm {
             status: Status::Draft,
             label: String::new(),
             customer,
+            customer_name: String::new(),
             date: fmt_date(db::today()),
             due: String::new(),
             series: String::new(),
@@ -184,6 +192,7 @@ impl DocForm {
             status: d.status,
             label: d.label.clone(),
             customer: Some(d.customer_id),
+            customer_name: d.customer.clone(),
             date: fmt_date(d.date),
             due: d.due_date.map(fmt_date).unwrap_or_default(),
             series: d.series.clone(),
@@ -494,11 +503,14 @@ impl App {
             ui.add_enabled_ui(!locked, |ui| {
                 egui::Grid::new("doc_head").num_columns(4).spacing([12.0, 6.0]).show(ui, |ui| {
                     ui.label(tr("Customer"));
-                    let name = f
-                        .customer
-                        .and_then(|c| customers.iter().find(|x| x.id == c))
-                        .map(|c| c.name.clone())
-                        .unwrap_or_else(|| tr("choose…").to_string());
+                    let name = if locked && !f.customer_name.is_empty() {
+                        f.customer_name.clone()
+                    } else {
+                        f.customer
+                            .and_then(|c| customers.iter().find(|x| x.id == c))
+                            .map(|c| c.name.clone())
+                            .unwrap_or_else(|| tr("choose…").to_string())
+                    };
                     ui.add_enabled_ui(f.kind != DocKind::CreditNote, |ui| {
                         egui::ComboBox::from_id_salt("doc_customer").selected_text(name).width(240.0).show_ui(
                             ui,

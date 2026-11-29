@@ -1289,7 +1289,7 @@ impl Db {
     pub fn category_totals(&self, from: NaiveDate, to: NaiveDate) -> Result<Vec<CategoryTotal>> {
         let cats: HashMap<i64, Category> = self.categories()?.into_iter().map(|c| (c.id, c)).collect();
         let mut st = self.conn.prepare(&format!(
-            "{COUNTED} SELECT c.category_id, -SUM(c.amount), -COALESCE(SUM(CASE WHEN c.n>1 THEN c.amount END),0)
+            "{COUNTED} SELECT c.category_id, -SUM(c.amount), -COALESCE(SUM(CASE WHEN c.n>1 OR c.sale THEN c.amount END),0)
                  FROM counted c GROUP BY c.category_id"
         ))?;
         let rows = st.query_map(params![d2s(from), d2s(to)], |r| {
@@ -1318,9 +1318,9 @@ impl Db {
             let (inc, exp): (i64, i64) = self.conn.query_row(
                 &format!(
                     "{COUNTED} SELECT
-                        COALESCE(SUM(CASE WHEN CASE WHEN c.n=1 AND NOT c.sale THEN c.amount<0 ELSE c.class='income' END
+                        COALESCE(SUM(CASE WHEN CASE WHEN c.sale THEN 1 WHEN c.n=1 THEN c.amount<0 ELSE c.class='income' END
                                      THEN -c.amount END),0),
-                        COALESCE(SUM(CASE WHEN CASE WHEN c.n=1 AND NOT c.sale THEN c.amount>0 ELSE c.class='expense' END
+                        COALESCE(SUM(CASE WHEN CASE WHEN c.sale THEN 0 WHEN c.n=1 THEN c.amount>0 ELSE c.class='expense' END
                                      THEN c.amount END),0)
                      FROM counted c"
                 ),

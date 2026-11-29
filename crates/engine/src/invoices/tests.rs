@@ -416,3 +416,42 @@ fn an_issued_invoice_keeps_the_name_it_was_issued_to() {
     let listed = db.documents(&DocFilter::default()).unwrap();
     assert_eq!(listed.iter().find(|d| d.id == id).unwrap().customer, "Studio Rossi");
 }
+
+#[test]
+fn a_credit_note_neither_turns_a_rate_round_nor_credits_categories_that_still_exist() {
+    let (db, customer, category) = books();
+    let other = db.insert_category("Training", None, true).unwrap();
+    let lines =
+        vec![line("Work", "1", 10000, "0"), DocLine { category_id: Some(other), ..line("Course", "1", 90000, "0") }];
+    let id = db.create_invoice(&draft(customer, "2026-02-01", lines)).unwrap();
+    db.issue_document(id).unwrap();
+    // A negative line at a rate the invoice did not have would make tax out of nothing.
+    let credit = db.credit_note_for(id, day("2026-02-10")).unwrap();
+    let odd = vec![line("Work", "1", 10000, "0"), line("Tax", "-1", 1000, "100")];
+    db.update_document(credit, &draft(customer, "2026-02-10", odd)).unwrap();
+    assert!(db.issue_document(credit).is_err());
+    // With the first category gone, only its amount can be credited without one.
+    db.delete_category(category).unwrap();
+    let all_uncategorized = vec![DocLine { category_id: None, ..line("All", "1", 100_000, "0") }];
+    db.update_document(credit, &draft(customer, "2026-02-10", all_uncategorized)).unwrap();
+    assert!(db.issue_document(credit).is_err());
+    let right = vec![
+        DocLine { category_id: None, ..line("Work", "1", 10000, "0") },
+        db.document(id).unwrap().lines[1].line.clone(),
+    ];
+    db.update_document(credit, &draft(customer, "2026-02-10", right)).unwrap();
+    db.issue_document(credit).unwrap();
+    assert_eq!(balance_of(&db, RECEIVABLES), 0);
+    assert_eq!(balance_of(&db, crate::ledger::UNCATEGORIZED), 0);
+    assert_sound(&db, "credited by category");
+}
+
+#[test]
+fn an_invoice_stays_income_when_its_category_goes() {
+    let (db, customer, category) = books();
+    let id = db.create_invoice(&draft(customer, "2026-02-01", vec![line("Work", "1", 10000, "0")])).unwrap();
+    db.issue_document(id).unwrap();
+    db.delete_category(category).unwrap();
+    let months = db.monthly_totals(1, day("2026-02-28")).unwrap();
+    assert_eq!(months.iter().map(|m| (m.income, m.expense)).collect::<Vec<_>>(), [(10000, 0)]);
+}
