@@ -209,3 +209,14 @@ fn a_series_the_books_cannot_hold_is_refused() {
     assert!(db.import_einvoices(vec![inv.clone()], fees, None, true).is_err());
     assert!(db.import_einvoices(vec![inv], fees, None, false).is_err());
 }
+
+/// Two copies of a new invoice in one file: the preview says the second is in the books, as the import would,
+/// and names no invoice that the preview took back.
+#[test]
+fn a_preview_of_two_copies_names_no_invoice() {
+    let (db, fees, _) = books();
+    let copy = parse("a.xml", &first()).unwrap();
+    let preview = db.import_einvoices(vec![copy.clone(), copy], fees, None, true).unwrap();
+    assert_eq!(preview.iter().map(|r| r.outcome).collect::<Vec<_>>(), ["new", "present"]);
+    assert!(preview.iter().all(|r| r.id.is_none()));
+}

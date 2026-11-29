@@ -450,7 +450,9 @@ impl Db {
         });
         match preview {
             Some(mut out) => {
-                for r in out.iter_mut().filter(|r| r.outcome == "new") {
+                // The invoices written by the preview are gone, and so is any report of a copy of one of them.
+                let made: Vec<i64> = out.iter().filter(|r| r.outcome == "new").filter_map(|r| r.id).collect();
+                for r in out.iter_mut().filter(|r| r.id.is_some_and(|id| made.contains(&id))) {
                     r.id = None;
                 }
                 Ok(out)
