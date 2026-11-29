@@ -260,6 +260,8 @@ pub enum View {
     Ledger,
     /// The reconciliation of an account with its bank statement.
     Reconcile(i64),
+    /// Quotes, invoices, customers and items.
+    Sales,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -831,6 +833,8 @@ pub struct App {
     pub dash: Option<Dash>,
     /// The value of the investment account in view.
     pub values: crate::investments::ValuesState,
+    /// Quotes and invoices.
+    pub sales: crate::invoices::SalesState,
     /// The balance by month of the account charted, read when its chart is shown and again when the account, the span,
     /// the day or the data change.
     pub balances: Option<(crate::investments::BalancesKey, crate::investments::Balances)>,
@@ -1019,6 +1023,7 @@ impl App {
             rename_cat: None,
             dash: None,
             values: Default::default(),
+            sales: Default::default(),
             balances: None,
             balances_open: true,
             balance_span: Default::default(),
@@ -1059,6 +1064,7 @@ impl App {
                 "rules" | "regole" => View::Rules,
                 "scheduled" | "pianificati" => View::Scheduled,
                 "ledger" | "entry" | "journal" => View::Ledger,
+                "invoices" | "quotes" | "fatture" | "preventivi" | "invoice" | "quote" => View::Sales,
                 "reconcile" | "riconcilia" => first.map_or(View::Dashboard, View::Reconcile),
                 _ => View::Dashboard,
             };
@@ -1088,6 +1094,14 @@ impl App {
             if v == "entry" {
                 app.open_entry();
             }
+            if v == "invoice" || v == "quote" {
+                // The newest document of that kind, open.
+                let kind = cashcraft_engine::invoices::DocKind::from_code(&v);
+                let docs = or_report(app.db.documents(&Default::default()), &mut app.toast);
+                if let Some(d) = docs.iter().find(|d| Some(d.kind) == kind) {
+                    app.open_document(d.id);
+                }
+            }
             app.sample_envelopes(&v);
             if v == "journal" {
                 let all = or_report(app.db.ledger_accounts(), &mut app.toast);
@@ -1116,7 +1130,7 @@ impl App {
         let r = self.db.set_meta(i18n::META_KEY, l.map_or("system", Lang::code));
         if r.is_ok() {
             self.language = l;
-            i18n::set_lang(l.unwrap_or_else(Lang::from_system));
+            self.sales.switch_language(|| i18n::set_lang(l.unwrap_or_else(Lang::from_system)));
             // An amount being typed could mean something else in the new language.
             self.budget_edit = None;
             self.new_budget.1.clear();
@@ -1151,6 +1165,7 @@ impl App {
         }
         self.envelopes.stale = true;
         self.values.read = None;
+        self.sales.read = None;
         self.balances = None;
     }
 
@@ -1195,6 +1210,7 @@ impl App {
         if self.view != v {
             self.view = v;
             self.envelopes.leave();
+            self.sales.leave();
             self.selected = None;
             if matches!(v, View::Register(_)) {
                 self.reload_txs();
@@ -1495,6 +1511,7 @@ impl eframe::App for App {
                 View::Scheduled => self.scheduled_view(ui),
                 View::Ledger => self.ledger_view(ui),
                 View::Reconcile(a) => self.reconcile_view(ui, a),
+                View::Sales => self.sales_view(ui),
             },
         );
         self.dialogs(&ctx);

@@ -5,6 +5,7 @@
 use crate::cards::CARD_SCHEMA;
 use crate::envelopes::ENVELOPE_SCHEMA;
 use crate::i18n::{Lang, lang, tr, trf, trn, with_lang};
+use crate::invoices::INVOICE_SCHEMA;
 use crate::layouts::LAYOUT_SCHEMA;
 use crate::ledger::{self, COUNTED, Draft, LEDGER_SCHEMA, Line, PROFIT_AND_LOSS, UNCATEGORIZED};
 use crate::money::checked_total;
@@ -284,9 +285,13 @@ pub struct CategoryTotal {
     pub category: String,
     pub is_income: bool,
     pub total: Cents,
-    /// The part of it in entries with several categories.
+    /// The part of it in entries with several categories, and in sales.
     #[serde(skip)]
     pub shared: Cents,
+    /// The part of `shared` that is income by the class of its posting: a sale stays income after its category
+    /// is deleted.
+    #[serde(skip)]
+    pub shared_income: Cents,
 }
 
 impl CategoryTotal {
@@ -297,8 +302,8 @@ impl CategoryTotal {
         let (mut income, mut expense): (Cents, Cents) = (0, 0);
         for t in totals {
             let own = t.total.checked_sub(t.shared).ok_or_else(ledger::too_big)?;
-            let class = t.is_income && t.category_id.is_some();
-            for (c, is_income) in [(own, own > 0), (t.shared, class)] {
+            let other = t.shared.checked_sub(t.shared_income).ok_or_else(ledger::too_big)?;
+            for (c, is_income) in [(own, own > 0), (t.shared_income, true), (other, false)] {
                 let side = if is_income { &mut income } else { &mut expense };
                 let c = if is_income { Some(c) } else { c.checked_neg() };
                 *side = c.and_then(|c| side.checked_add(c)).ok_or_else(ledger::too_big)?;
@@ -372,8 +377,8 @@ pub struct Db {
 /// tags and the texts of the bank, in tables with other names, 9 the reconciliations with the bank, with the postings
 /// in a table with another name again, 10 the envelopes, 11 the values of investment accounts: see `docs/ledger.md`,
 /// `docs/reconcile.md`, `docs/envelopes.md` and `docs/investments.md`), 12 the last date of a scheduled item, 13 whether that end was chosen as a
-/// number of times.
-pub const SCHEMA_VERSION: i64 = 13;
+/// number of times, 14 the customers, items, quotes, invoices and credit notes (`docs/invoices.md`).
+pub const SCHEMA_VERSION: i64 = 14;
 
 /// Tables of formats 0 and 1 with their name in 2. The rules have another one since 8. A window of an older program that has the file open
 /// fails at once when it writes to one, instead of doing half of what it was asked.
@@ -533,6 +538,7 @@ impl Db {
                 self.conn.execute_batch(POSTING_IDS)?;
                 self.conn.execute_batch(ENVELOPE_SCHEMA)?;
                 self.conn.execute_batch(VALUATION_SCHEMA)?;
+                self.conn.execute_batch(INVOICE_SCHEMA)?;
             }
             self.conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             Ok(())
@@ -1290,20 +1296,21 @@ impl Db {
     pub fn category_totals(&self, from: NaiveDate, to: NaiveDate) -> Result<Vec<CategoryTotal>> {
         let cats: HashMap<i64, Category> = self.categories()?.into_iter().map(|c| (c.id, c)).collect();
         let mut st = self.conn.prepare(&format!(
-            "{COUNTED} SELECT c.category_id, -SUM(c.amount), -COALESCE(SUM(CASE WHEN c.n>1 THEN c.amount END),0)
+            "{COUNTED} SELECT c.category_id, -SUM(c.amount), -COALESCE(SUM(CASE WHEN c.n>1 OR c.sale THEN c.amount END),0),
+                    -COALESCE(SUM(CASE WHEN c.sale OR c.n>1 AND c.class='income' THEN c.amount END),0)
                  FROM counted c GROUP BY c.category_id"
         ))?;
         let rows = st.query_map(params![d2s(from), d2s(to)], |r| {
-            Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?))
+            Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, i64>(3)?))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (cid, total, shared) = row?;
+            let (cid, total, shared, shared_income) = row?;
             let (name, is_income) = match cid.and_then(|c| cats.get(&c)) {
                 Some(c) => (c.path.clone(), c.is_income),
                 None => (tr("Uncategorized").to_string(), total > 0),
             };
-            out.push(CategoryTotal { category_id: cid, category: name, is_income, total, shared });
+            out.push(CategoryTotal { category_id: cid, category: name, is_income, total, shared, shared_income });
         }
         out.sort_by_key(|c| c.total);
         Ok(out)
@@ -1319,9 +1326,9 @@ impl Db {
             let (inc, exp): (i64, i64) = self.conn.query_row(
                 &format!(
                     "{COUNTED} SELECT
-                        COALESCE(SUM(CASE WHEN CASE c.n WHEN 1 THEN c.amount<0 ELSE c.class='income' END
+                        COALESCE(SUM(CASE WHEN CASE WHEN c.sale THEN 1 WHEN c.n=1 THEN c.amount<0 ELSE c.class='income' END
                                      THEN -c.amount END),0),
-                        COALESCE(SUM(CASE WHEN CASE c.n WHEN 1 THEN c.amount>0 ELSE c.class='expense' END
+                        COALESCE(SUM(CASE WHEN CASE WHEN c.sale THEN 0 WHEN c.n=1 THEN c.amount>0 ELSE c.class='expense' END
                                      THEN c.amount END),0)
                      FROM counted c"
                 ),
@@ -1709,7 +1716,8 @@ impl Db {
     pub fn clear_accounts(&self) -> Result<()> {
         self.atomically(|| {
             self.conn.execute_batch(
-                "DELETE FROM scheduled_items; DELETE FROM rule_runs; DELETE FROM entries;
+                "DELETE FROM scheduled_items; DELETE FROM rule_runs;
+                 DELETE FROM entries WHERE id NOT IN (SELECT entry_id FROM sale_documents WHERE entry_id IS NOT NULL);
                  DELETE FROM ledger_accounts WHERE money_account_id IS NOT NULL;
                  DELETE FROM accounts; DELETE FROM category_budgets; DELETE FROM envelope_changes; DELETE FROM envelopes;
                  DELETE FROM meta WHERE key GLOB 'minimum_balance:*';",

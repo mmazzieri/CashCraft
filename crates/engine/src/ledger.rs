@@ -6,6 +6,7 @@
 
 use crate::db::{Cents, Db, TxEdit, TxKind, d2s, s2d};
 use crate::i18n::{tr, trf};
+use crate::invoices::{RECEIVABLES, VAT_PAYABLE};
 use crate::money::{MAX_AMOUNT, fmt_machine};
 use crate::valuations::MARKET_VALUE;
 use anyhow::{Context, Result, anyhow, bail};
@@ -118,7 +119,8 @@ pub(crate) const PROFIT_AND_LOSS: &str = "l.class IN ('income','expense')";
 
 /// The postings that count from ?1 to ?2, each with how many of them its entry has (`n`).
 pub(crate) const COUNTED: &str = "WITH counted AS (
-    SELECT l.category_id, l.class, p.amount, COUNT(*) OVER (PARTITION BY p.entry_id) AS n
+    SELECT l.category_id, l.class, p.amount, COUNT(*) OVER (PARTITION BY p.entry_id) AS n,
+        EXISTS (SELECT 1 FROM sale_documents s WHERE s.entry_id = p.entry_id) AS sale
     FROM journal_postings p JOIN entries e ON e.id=p.entry_id JOIN ledger_accounts l ON l.id=p.ledger_account_id
     WHERE l.class IN ('income','expense') AND e.date>=?1 AND e.date<=?2)";
 
@@ -978,6 +980,9 @@ impl Db {
         if self.load_draft(id)?.opening.is_some() {
             bail!(tr("the opening balance is changed in the account"));
         }
+        if let Some(doc) = self.document_of_entry(id)? {
+            bail!(trf("the entry is that of {document}: it is corrected with a credit note", &[("document", &doc)]));
+        }
         self.remove_entry(id)
     }
 
@@ -999,7 +1004,14 @@ impl Db {
                 .conn
                 .query_row("SELECT entry_id FROM journal_postings WHERE id=?1", [posting], |r| r.get(0))
                 .optional()?;
-            let mut d = self.load_draft(entry.ok_or_else(|| no_posting(posting))?)?;
+            let entry = entry.ok_or_else(|| no_posting(posting))?;
+            if let Some(doc) = self.document_of_entry(entry)? {
+                bail!(trf(
+                    "the entry is that of {document}: it is corrected with a credit note",
+                    &[("document", &doc)]
+                ));
+            }
+            let mut d = self.load_draft(entry)?;
             let account = self.category_ledger(category)?;
             for l in d.lines.iter_mut().filter(|l| l.id == Some(posting)) {
                 let row = self.ledger_row(l.account)?;
@@ -1067,6 +1079,8 @@ impl Db {
                 Some(OPENING) => tr("Opening balances").into(),
                 Some(UNCATEGORIZED) => tr("Uncategorized").into(),
                 Some(MARKET_VALUE) => tr("Changes in value").into(),
+                Some(RECEIVABLES) => tr("Receivables").into(),
+                Some(VAT_PAYABLE) => tr("VAT payable").into(),
                 _ => r.get(3)?,
             };
             Ok(LedgerAccount {

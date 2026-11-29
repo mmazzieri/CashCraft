@@ -534,7 +534,7 @@ fn a_file_without_transactions_and_an_empty_file_open() {
 }
 
 #[test]
-fn files_of_formats_2_to_12_open() {
+fn files_of_formats_2_to_13_open() {
     ledger_file_opens(2, include_str!("v2.sql"));
     ledger_file_opens(3, include_str!("v3.sql"));
     ledger_file_opens(4, include_str!("v4.sql"));
@@ -546,6 +546,7 @@ fn files_of_formats_2_to_12_open() {
     ledger_file_opens(10, include_str!("v10.sql"));
     ledger_file_opens(11, include_str!("v11.sql"));
     ledger_file_opens(12, include_str!("v12.sql"));
+    ledger_file_opens(13, include_str!("v13.sql"));
 }
 
 /// What is new is added, after a copy; everything else stays as it was.
@@ -555,7 +556,7 @@ fn ledger_file_opens(version: i64, schema: &str) {
     let table = match version {
         7 => "ledger_postings",
         8 => "book_postings",
-        9..=12 => "journal_postings",
+        9..=13 => "journal_postings",
         _ => "postings",
     };
     let run = |sql: &str| old.execute_batch(&sql.replace("postings", table)).unwrap();
@@ -1027,6 +1028,7 @@ fn a_migrated_file_is_like_a_new_one() {
         (10, include_str!("v10.sql")),
         (11, include_str!("v11.sql")),
         (12, include_str!("v12.sql")),
+        (13, include_str!("v13.sql")),
     ] {
         let dir = Dir::new(&format!("like-new-{version}"));
         let old = Connection::open(dir.file()).unwrap();
@@ -1239,5 +1241,40 @@ fn a_file_of_format_12_keeps_its_ends_as_dates() {
     s.by_times = true;
     db.update_scheduled(1, &s.to_new()).unwrap();
     assert!(db.scheduled_item(1).unwrap().by_times);
+    assert_sound(&db, "opened");
+}
+
+/// A file of format 13 takes the invoices, and their accounts in the chart, after a copy.
+#[test]
+fn a_file_of_format_13_takes_invoices() {
+    use crate::invoices::{Customer, DocDraft, DocLine};
+    let dir = Dir::new("format-13-invoices");
+    let old = Connection::open(dir.file()).unwrap();
+    old.execute_batch(include_str!("v13.sql")).unwrap();
+    old.execute_batch("INSERT INTO accounts(id,name,kind) VALUES (1,'Bank','bank');").unwrap();
+    old.pragma_update(None, "user_version", 13).unwrap();
+    let before = dump(&old);
+    let (db, _) = Db::open(&dir.file()).unwrap();
+    assert_eq!(dump(&Connection::open(dir.0.join("books.v13-backup.db")).unwrap()), before);
+    let customer = db.save_customer(&Customer { name: "Rossi".into(), ..Default::default() }).unwrap();
+    let income = Some(db.insert_category("Work", None, true).unwrap());
+    let line = DocLine {
+        description: "Work".into(),
+        quantity: 1000,
+        unit_price: 12_200,
+        tax_rate: 2200,
+        category_id: income,
+        ..Default::default()
+    };
+    let d = DocDraft {
+        customer_id: customer,
+        series: String::new(),
+        date: crate::money::parse_date("2026-03-01").unwrap(),
+        due_date: None,
+        notes: String::new(),
+        lines: vec![line],
+    };
+    let id = db.create_invoice(&d).unwrap();
+    assert!(db.issue_document(id).unwrap().entry_id.is_some());
     assert_sound(&db, "opened");
 }
