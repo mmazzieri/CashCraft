@@ -874,6 +874,16 @@ pub struct App {
 
 // ------------------------------------------------------------------ avvio
 
+/// "CashCraft 0.3.0 (abc1234)": the version and the commit it was built from, so that a build
+/// from `main` can be told from another; the version alone when the commit is unknown.
+fn window_title() -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    match env!("CASHCRAFT_COMMIT") {
+        "" => format!("CashCraft {version}"),
+        commit => format!("CashCraft {version} ({commit})"),
+    }
+}
+
 /// Opens the window on a data file, which must be there or is made.
 pub fn run(home: Home, (path, must_exist): (PathBuf, bool), asked: Use, screenshot: Option<PathBuf>) -> Result<()> {
     // The language of a new file and of the errors while opening; then the one the file asks for.
@@ -894,7 +904,7 @@ pub fn run(home: Home, (path, must_exist): (PathBuf, bool), asked: Use, screensh
     }
     let shooting = screenshot.is_some();
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("CashCraft")
+        .with_title(window_title())
         .with_inner_size([1280.0, 800.0])
         .with_min_inner_size([900.0, 560.0])
         .with_icon({
