@@ -107,7 +107,7 @@ Each [release](https://github.com/mmazzieri/CashCraft/releases) has these files,
 
 `<arch>` is `x86_64` or `aarch64`. Every package also contains `cashcraft-cli`. The MSI installs for the current user or for every user of the computer. From 0.4.0 on, the Windows programs and the MSI are signed, with the publisher name "Open Source Developer Mauro Mazzieri"; SmartScreen may still ask for a confirmation the first time until the certificate is well known.
 
-On macOS, drag CashCraft to Applications. Until a release is signed with a Developer ID and notarized, macOS blocks it the first time. On macOS 15 or newer, open it once, close the warning, then go to **System Settings › Privacy & Security** and choose **Open Anyway** next to CashCraft; on older versions, right-click it, choose **Open** and confirm. From Terminal, `xattr -dr com.apple.quarantine /Applications/CashCraft.app` does the same.
+On macOS, drag CashCraft to Applications. From 0.4.0 on the app is signed with a Developer ID and notarized, so macOS opens it without objecting. Earlier releases are blocked the first time: on macOS 15 or newer, open it once, close the warning, then go to **System Settings › Privacy & Security** and choose **Open Anyway** next to CashCraft; on older versions, right-click it, choose **Open** and confirm. From Terminal, `xattr -dr com.apple.quarantine /Applications/CashCraft.app` does the same.
 
 ## Command line
 
