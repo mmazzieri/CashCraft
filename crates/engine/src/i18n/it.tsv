@@ -1410,6 +1410,7 @@ Duplicate	Duplica
 A new copy with the same customer and lines, dated today	Una nuova copia con lo stesso cliente e le stesse righe, con la data di oggi
 the document is not saved	il documento non è salvato
 Copy written: check it and change what differs	Copia scritta: controllala e cambia ciò che è diverso
+Version {version}	Versione {version}
 "{file}" cannot be read as a ZIP archive: {error}	"{file}" non si può leggere come archivio ZIP: {error}
 "{file}" holds no invoice in XML	"{file}" non contiene fatture in XML
 Category of the fees	Categoria dei compensi

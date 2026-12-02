@@ -1511,6 +1511,9 @@ impl eframe::App for App {
         }
 
         // Scorciatoie.
+        if steady {
+            self.file_shortcut(ui);
+        }
         if steady && self.dialog.is_none() && self.file.window.is_none() {
             if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::N)) {
                 self.open_new_tx();

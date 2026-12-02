@@ -10,7 +10,7 @@ use cashcraft_engine::store::{
     self, Differences, Hold, Home, Kept, Opened, Presence, RENEW, Report, Service, Shared, Status, Use,
 };
 use cashcraft_engine::{db, demo};
-use egui::{Color32, Id, RichText, Ui};
+use egui::{Color32, Id, Key, Modifiers, RichText, Ui};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -279,7 +279,8 @@ impl App {
             egui::Popup::close_all(ui.ctx());
             software::repaint_after(ui.ctx(), Duration::from_millis(50));
         }
-        let received = self.file.opening.as_ref().filter(|_| self.dialog.is_none()).map(|r| r.try_recv());
+        // Something being edited is finished first: the switch replaces everything the window holds.
+        let received = self.file.opening.as_ref().filter(|_| !self.editing()).map(|r| r.try_recv());
         match received {
             None | Some(Err(mpsc::TryRecvError::Empty)) => {}
             Some(Err(mpsc::TryRecvError::Disconnected)) => self.file.opening = None,
@@ -320,7 +321,7 @@ impl App {
         if !news.is_empty() {
             self.toast = Some((news.join("\n"), now + 30.0));
         }
-        if self.dialog.is_none() && self.budget_edit.is_none() && self.rename_cat.is_none() && !self.sales.editing() {
+        if !self.editing() {
             // What the programs of other computers wrote may come in.
             self.file.hold = None;
         }
@@ -415,7 +416,7 @@ impl App {
             return;
         }
         let button = ui.add(egui::Button::new(text).frame(false));
-        if button.on_hover_text(tr("Open another file, synced folders…")).clicked() && self.dialog.is_none() {
+        if button.on_hover_text(tr("Open another file, synced folders…")).clicked() && !self.editing() {
             self.open_file_window();
         }
         let small = |ui: &mut Ui, text: String, color| {
@@ -434,6 +435,53 @@ impl App {
             if !others.is_empty() {
                 small(ui, trf("Also open on {computer}", &[("computer", &others)]), pal().amber);
             }
+        }
+    }
+
+    /// The data file in the sidebar: its name, and the window that opens another one or keeps it in a synced
+    /// folder. Bottom-up, so drawn above the updates.
+    pub(crate) fn file_setting(&mut self, ui: &mut Ui) {
+        if self.file.home.is_none() {
+            return;
+        }
+        let path = match (&self.file.shared, &self.db.path) {
+            (Some(s), _) => s.path().to_path_buf(),
+            (None, Some(p)) => p.clone(),
+            (None, None) => self.file.path.clone(),
+        };
+        let name = match (&self.file.shared, &self.db.path) {
+            (None, None) => tr("trial data in memory").to_string(),
+            _ => path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+        };
+        let mut open = false;
+        ui.horizontal(|ui| {
+            crate::views::setting_label(ui, tr("Data file"));
+            let text = format!("🗁 {}", tail(&name, 18));
+            let keys = if cfg!(target_os = "macos") { "⌘O" } else { "Ctrl+O" };
+            let hover = format!("{}\n{} ({keys})", path.display(), tr("Open another file, synced folders…"));
+            open = ui.button(text).on_hover_text(hover).clicked();
+        });
+        if open && !self.editing() {
+            self.open_file_window();
+        }
+    }
+
+    /// A form, or something typed in place, is open: what it holds would be lost with the file.
+    pub(crate) fn editing(&self) -> bool {
+        self.dialog.is_some()
+            || self.budget_edit.is_some()
+            || self.rename_cat.is_some()
+            || !self.new_budget.1.is_empty()
+            || self.sales.editing()
+    }
+
+    /// Ctrl+O (⌘O on the Mac) opens the window of the data file, unless something is being edited.
+    pub(crate) fn file_shortcut(&mut self, ui: &mut Ui) {
+        if self.editing() || self.file.window.is_some() || self.file.home.is_none() {
+            return;
+        }
+        if ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::O)) {
+            self.open_file_window();
         }
     }
 
@@ -936,6 +984,62 @@ mod tests {
         other.sync().unwrap();
         assert!(has(&two, "last"));
         assert!(p.names().iter().all(|n| n.ends_with(".db")), "{:?}", p.names());
+    }
+
+    #[test]
+    fn ctrl_o_opens_the_data_file_window_but_not_over_a_form() {
+        let p = Place::new("ctrl-o");
+        let ctx = egui::Context::default();
+        let home = p.home("one");
+        let o = open(&home, &p.file(), Use::Direct, false).unwrap();
+        let mut app = App::of(o, home, p.file(), Use::Direct, &ctx);
+        let press = |app: &mut App| {
+            let key = egui::Event::Key {
+                key: Key::O,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::COMMAND,
+            };
+            let input = egui::RawInput { events: vec![key], ..Default::default() };
+            ctx.run_ui(input, |ui| app.file_shortcut(ui)).textures_delta.clear();
+        };
+        app.dialog = Some(Dialog::Tx(TxForm::default()));
+        press(&mut app);
+        assert!(app.file.window.is_none(), "a form that is open keeps the keys");
+        app.dialog = None;
+        app.budget_edit = Some((1, "12".into()));
+        press(&mut app);
+        assert!(app.file.window.is_none(), "an amount being typed keeps the keys");
+        app.budget_edit = None;
+        press(&mut app);
+        assert!(app.file.window.is_some());
+    }
+
+    #[test]
+    fn a_file_opened_meanwhile_waits_for_what_is_being_edited() {
+        let p = Place::new("wait-edit");
+        let ctx = egui::Context::default();
+        let old = p.0.join("books.db");
+        let home = p.home("one");
+        let o = open(&home, &old, Use::Direct, false).unwrap();
+        let mut app = App::of(o, home.clone(), old.clone(), Use::Direct, &ctx);
+        app.keep_in(&home, p.0.join("folder"), false);
+        // The window is closed and an amount is typed while the copy is made.
+        app.file.window = None;
+        app.budget_edit = Some((1, "12".into()));
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(3) {
+            frame(&ctx, &mut app, 1.0, true);
+            assert!(app.file.shared.is_none(), "the file changed under an amount being typed");
+            assert_eq!(app.budget_edit.as_ref().map(|b| b.1.as_str()), Some("12"));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        app.budget_edit = None;
+        until("opened", || {
+            frame(&ctx, &mut app, 2.0, true);
+            app.file.shared.is_some()
+        });
     }
 
     #[test]
