@@ -362,6 +362,7 @@ the log does not go with the data file, which was left as it is: it is now in th
 the log held nothing more: it is now in the private folder	il registro non conteneva altro: ora è nella cartella privata
 the old data file was changed or is open in another program: it was left where it is	il vecchio archivio è cambiato o è aperto in un altro programma: è rimasto dov'è
 The old one stays: {path}	Quello vecchio resta: {path}
+It is used through a private copy, so other computers may still use it: remove it yourself when none does.	È usato tramite una copia privata, quindi altri computer potrebbero usarlo ancora: eliminalo a mano quando nessuno lo usa più.
 The other side of its transfers stays in the other account, against the opening balances: no other balance changes.	L'altro lato dei suoi giroconti resta nell'altro conto, contro i saldi iniziali: nessun altro saldo cambia.
 the path has characters that cannot be remembered	il percorso ha caratteri che non si possono ricordare
 The picture cannot be saved: {error}	Errore nel salvare l'immagine: {error}
