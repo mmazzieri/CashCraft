@@ -709,7 +709,7 @@ fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "add_rule",
-            description: "Adds a rule: when all its conditions are met it gives a transaction a category, tags or a cleaner payee. The first rule that matches decides the category. With from_transaction, what is not given is taken from that transaction. It changes no transaction: preview_rules and apply_rules with its id as rule do.",
+            description: "Adds a rule: when all its conditions are met it gives a transaction a category, tags or a cleaner payee. The first rule that matches decides the category. With from_transaction, what is not given is taken from that transaction. It changes no transaction: preview_rules with its id as rule shows the changes, and apply_rules with it makes them.",
             schema: obj(
                 rule_properties(json!({"from_transaction": n("Id of a transaction to categorize others like."),
                     "position": s("Where: last (default), or first (default with from_transaction).")})),
