@@ -404,8 +404,8 @@ impl App {
                 if m.by_hand > 0 {
                     let text = trn(
                         m.by_hand,
-                        "{n} of them has a category chosen by hand: it changes only with the box below ticked.",
-                        "{n} of them have a category chosen by hand: they change only with the box below ticked.",
+                        "{n} of them has a category chosen by hand, which changes only with the box below ticked.",
+                        "{n} of them have a category chosen by hand, which changes only with the box below ticked.",
                     );
                     ui.label(RichText::new(text).color(pal().muted));
                 }
