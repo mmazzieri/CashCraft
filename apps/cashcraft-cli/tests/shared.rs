@@ -146,6 +146,15 @@ mod tests {
         let list = d.run("one", &["accounts", "list"]);
         assert!(String::from_utf8_lossy(&list.stdout).contains("Savings"));
         complete(&d.folder().join("kept.db"));
+        // A shared file is not removed by --move: other computers may still use it, and the command says so.
+        let elsewhere = d.0.join("Elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        let out = d.run("one", &["data", "keep", elsewhere.to_str().unwrap(), "--move"]);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(d.names().contains("kept.db") && elsewhere.join("kept.db").exists());
+        assert!(String::from_utf8_lossy(&out.stdout).contains("other computers may still use it"));
+        let kept = d.folder().join("kept.db");
+        assert!(d.run("one", &["data", "use", kept.to_str().unwrap()]).status.success());
         // Removed: nothing is made in its place without saying so.
         std::fs::remove_file(d.folder().join("kept.db")).unwrap();
         let list = d.run("one", &["accounts", "list"]);

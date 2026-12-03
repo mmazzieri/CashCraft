@@ -24,7 +24,8 @@ pub enum DataCmd {
         /// Name of the new file
         #[arg(long)]
         name: Option<String>,
-        /// Remove the old file, once the new one is verified
+        /// Remove the old file, once the new one is verified. Only a file used directly: one used through a private
+        /// copy (a synced folder, a network drive) stays, since other computers may still use it
         #[arg(long = "move")]
         moving: bool,
     },
@@ -187,6 +188,14 @@ pub fn run(home: &Home, path: &Path, asked: Use, cmd: DataCmd, as_json: bool) ->
                 store::retire(path, copy)?;
             } else {
                 println!("{}", trf("The old one stays: {path}", &[("path", &path.display())]));
+                if moving {
+                    println!(
+                        "{}",
+                        tr(
+                            "It is used through a private copy, so other computers may still use it: remove it yourself when none does."
+                        )
+                    );
+                }
             }
         }
         DataCmd::Recover { nobody_has_it_open } if !nobody_has_it_open => {

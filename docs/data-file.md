@@ -75,7 +75,8 @@ say, and one a day old is removed.
 *Keep it in a synced folder…*, behind the path at the bottom of the window, or `data keep <folder>`: a complete copy is made under a free
 name, read back and compared, opened, and used from then on, through a private copy whatever the folder is called. The old file can be written
 meanwhile: at the end it is locked for an instant, what came into it is taken too, and the new one is remembered. If anything fails nothing is. The old file stays, or is removed (`--move`) if
-nobody has it open and it still holds the same. An MCP server that had it open says where it went.
+it was used directly, nobody has it open and it still holds the same. One used through a private copy always stays, since other
+computers may still use it: the command says so. An MCP server that had it open says where it went.
 
 ## Files that 0.3.0 left
 
