@@ -51,8 +51,9 @@ with another statement. When a rule takes its place, because the user asked or o
   are never touched. The preview has a token: a run that is given it is refused when the changes would be others by now.
 - When a rule is saved in the window, unless that is unticked: a run on all the transactions that this rule matches, and on
   no other, with every rule in its order (a rule before it may decide first). A category set by hand is replaced only when
-  that is ticked too. It is a run like the others, and can be undone. `preview_rules` and `apply_rules` do the same with
-  `rule`; `add_rule` and `update_rule` change no transaction by themselves.
+  that is ticked too. It is a run like the others: it can be undone, and it takes the place of the run that could be
+  undone before. `preview_rules` and `apply_rules` with `scope` `all` and `rule` do the same; `add_rule` and `update_rule`
+  change no transaction by themselves.
 
 The transaction keeps the ids of the rules that set its category, payee and tags (`journal_postings.rules`). The mark of the category
 counts only while that is its category, and goes when a category is chosen by hand, even the same one. The categories of

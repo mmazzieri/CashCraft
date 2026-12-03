@@ -411,7 +411,7 @@ impl App {
         }
         ui.checkbox(&mut f.apply, tr("Apply it now to the transactions it matches"))
             .on_hover_text(tr("The order of the rules counts: a rule before this one may decide first. \
-                              In Automatic rules, the last run can be undone."));
+                              In Automatic rules this run can be undone, as the last one: the one before can then no longer be."));
         if f.apply {
             ui.indent("ruleover", |ui| {
                 ui.checkbox(&mut f.overwrite, tr("Also those whose category or payee was set by hand"));

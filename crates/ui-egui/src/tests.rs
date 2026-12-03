@@ -1647,7 +1647,12 @@ fn a_rule_made_from_a_transaction_is_applied_when_saved() {
             let category = |id| app.db.transaction(id).unwrap().category_id;
             assert_eq!((category(ids[0]), category(ids[1])), (Some(animals), Some(animals)));
             assert_eq!((category(ids[2]), category(ids[3])), (Some(other), None));
-            assert_eq!(app.db.last_rule_run().unwrap().map(|r| r.changed), Some(2));
+            let run = app.db.last_rule_run().unwrap().unwrap();
+            assert_eq!(run.changed, 2);
+            assert!(app.db.verify_ledger().unwrap().problems.is_empty());
+            app.db.undo_run(run.id).unwrap();
+            assert_eq!((category(ids[0]), category(ids[1]), category(ids[2])), (None, None, Some(other)));
+            assert!(app.db.verify_ledger().unwrap().problems.is_empty());
         });
     }
 }
