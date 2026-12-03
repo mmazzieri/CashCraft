@@ -750,6 +750,9 @@ pub struct Scope {
     pub all: bool,
     /// Also categories and payees that the user wrote.
     pub overwrite: bool,
+    /// Only the transactions that this rule matches, whatever the others say: those a rule just made or changed
+    /// is for.
+    pub of_rule: Option<i64>,
 }
 
 /// What a run on demand changes of a transaction.
@@ -1203,10 +1206,22 @@ impl Db {
     /// What a run on demand would change.
     pub fn plan_rules(&self, scope: Scope) -> Result<Plan> {
         let set = self.ruleset()?;
+        let only = match scope.of_rule {
+            Some(id) => Some(set.rules.iter().find(|c| c.rule.id == id).ok_or_else(|| {
+                match set.broken.iter().find(|b| b.id == id) {
+                    Some(b) => anyhow!(trf("rule {id} is skipped: {problem}", &[("id", &id), ("problem", &b.error)])),
+                    None => no_rule(id),
+                }
+            })?),
+            None => None,
+        };
         let mut changes = Vec::new();
         for t in self.transactions(&TxFilter { uncategorized: !scope.all, ..Default::default() })? {
             // Transfers, splits and entries of the chart are left to people.
             if !is_for_rules(&t) || (!scope.all && t.kind != TxKind::Uncategorized) {
+                continue;
+            }
+            if only.is_some_and(|c| c.met(&Subject::of(&t)).is_none()) {
                 continue;
             }
             changes.extend(self.change(&set, &t, scope));

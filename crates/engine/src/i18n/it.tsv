@@ -1449,3 +1449,9 @@ to import	da importare
 {file}: the number "{number}" has no number in it	{file}: il numero "{number}" non contiene cifre
 {new} invoices would be written, {present} are in the books already	{new} fatture sarebbero scritte, {present} sono già nei conti
 {new} invoices written, {present} in the books already	{new} fatture scritte, {present} già nei conti
+Apply it now to the transactions it matches	Applicala subito ai movimenti a cui corrisponde
+The order of the rules counts: a rule before this one may decide first. In Automatic rules, the last run can be undone.	Conta l'ordine delle regole: una regola che viene prima di questa può decidere per prima. In Regole automatiche si può annullare l'ultima applicazione.
+Also those whose category or payee was set by hand	Anche quelli con la categoria o il beneficiario scelti a mano
+{n} transaction changed	{n} movimento modificato
+{n} transactions changed	{n} movimenti modificati
+rule {id} is skipped: {problem}	la regola {id} è saltata: {problem}

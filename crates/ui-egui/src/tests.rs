@@ -715,7 +715,7 @@ fn rules_are_made_run_and_undone() {
             let plan = &f.plan.as_ref().unwrap().1;
             assert_eq!((plan.changes.len(), plan.broken.len(), plan.changes[0].id), (1, 1, ids[1]));
             let token = plan.token.clone();
-            f.scope = Scope { all: true, overwrite: false };
+            f.scope = Scope { all: true, overwrite: false, of_rule: None };
             draw(&mut app);
             let Some(Dialog::RunRules(f)) = &app.dialog else { panic!("no dialog") };
             assert_eq!(f.plan.as_ref().unwrap().1.changes.len(), 2);
@@ -1605,4 +1605,49 @@ fn the_balance_of_an_account_is_charted_month_by_month() {
         let Some(((id, _, _), Ok(months))) = &app.balances else { panic!("not read") };
         assert_eq!((*id, months.last().map(|m| m.1)), (cash, Some(2_000)));
     });
+}
+
+/// "Always categorize like this" on a transaction without a category: once saved, the rule gives its category to
+/// that transaction and to the others it matches, except one categorized by hand, and the run can be undone.
+#[test]
+fn a_rule_made_from_a_transaction_is_applied_when_saved() {
+    for l in [Lang::It, Lang::En] {
+        with_lang(l, || {
+            let db = Db::open_in_memory().unwrap();
+            db.conn.execute("DELETE FROM transaction_rules", []).unwrap();
+            let bank = db.add_account("Bank", AccountKind::Bank, "EUR", 0, "").unwrap();
+            let add = |payee: &str| {
+                let hash = Some(payee.to_string());
+                let tx = NewTx {
+                    account_id: bank,
+                    amount: -500,
+                    payee: payee.into(),
+                    import_hash: hash,
+                    ..Default::default()
+                };
+                db.add_transaction(&tx).unwrap().unwrap()
+            };
+            let ids = [add("Zoo 1"), add("Zoo 2"), add("Zoo 3"), add("Bakery")];
+            let other = db.category_by_path("Other", false, true).unwrap();
+            let animals = db.category_by_path("Animals", false, true).unwrap();
+            db.set_category(ids[2], Some(other)).unwrap();
+            let mut app = App::new(db, None);
+            let ctx = egui::Context::default();
+            let t = app.db.transaction(ids[0]).unwrap();
+            assert_eq!(t.category_id, None);
+            app.open_rule_from(&t);
+            let Some(Dialog::Rule(f)) = &mut app.dialog else { panic!("no dialog") };
+            assert!(f.apply && !f.overwrite, "applied when saved, what was set by hand stays");
+            f.rule.payee = "zoo".into();
+            f.rule.category_id = Some(animals);
+            ctx.run_ui(Default::default(), |ui| app.dialogs(&ui.ctx().clone())).textures_delta.clear();
+            let Some(Dialog::Rule(f)) = app.dialog.take() else { panic!("no dialog") };
+            let said = app.save_rule(&f.read().unwrap(), &f).unwrap();
+            assert!(said.contains('2'), "{said}");
+            let category = |id| app.db.transaction(id).unwrap().category_id;
+            assert_eq!((category(ids[0]), category(ids[1])), (Some(animals), Some(animals)));
+            assert_eq!((category(ids[2]), category(ids[3])), (Some(other), None));
+            assert_eq!(app.db.last_rule_run().unwrap().map(|r| r.changed), Some(2));
+        });
+    }
 }
