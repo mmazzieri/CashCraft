@@ -1157,10 +1157,11 @@ fn a_count_stops_when_it_is_told_or_takes_too_long() {
     let all = db.transactions(&TxFilter::default()).unwrap();
     let go = AtomicBool::new(false);
     let hour = Duration::from_secs(3600);
-    assert_eq!(count_matches(&words("shop", None), &all, hour, &go).unwrap(), (50, true));
-    assert_eq!(count_matches(&words("shop", None), &all, Duration::ZERO, &go).unwrap(), (0, false));
+    let count = |limit, go: &AtomicBool| count_matches(&words("shop", None), &all, limit, go).unwrap();
+    assert_eq!(count(hour, &go), Matches { matches: 50, by_hand: 0, whole: true });
+    assert!(!count(Duration::ZERO, &go).whole);
     go.store(true, Ordering::Relaxed);
-    assert_eq!(count_matches(&words("shop", None), &all, hour, &go).unwrap(), (0, false));
+    assert!(!count(hour, &go).whole);
     assert!(count_matches(&re("(", ""), &all, hour, &go).is_err());
 }
 
@@ -1179,6 +1180,9 @@ fn a_run_of_one_rule_touches_only_what_it_matches() {
     let bakery = db.insert_rule(&words("bakery", Some(other)), false).unwrap();
     db.insert_rule(&words("park", Some(park)), false).unwrap();
     let id = db.insert_rule(&words("zoo", Some(zoo)), false).unwrap();
+    let all = db.transactions(&TxFilter::default()).unwrap();
+    let counted = count_matches(&db.rule(id).unwrap(), &all, Duration::from_secs(60), &AtomicBool::new(false)).unwrap();
+    assert_eq!((counted.matches, counted.by_hand), (4, 1), "the form says which ones a run leaves alone");
     let of_rule = Scope { of_rule: Some(id), ..ALL };
     let plan = db.plan_rules(of_rule).unwrap();
     let ids: Vec<i64> = plan.changes.iter().map(|c| c.id).collect();

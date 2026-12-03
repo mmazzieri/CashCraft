@@ -8,7 +8,7 @@ use anyhow::Result;
 use cashcraft_engine::db::{Account, Category, Db, Transaction, TxFilter};
 use cashcraft_engine::i18n::{lang, tr, trf, trn, with_lang};
 use cashcraft_engine::money::{fmt_date, fmt_plain, parse_amount};
-use cashcraft_engine::rules::{Place, Plan, Rule, Scope, Sign, broken_message, count_matches, parse_tags};
+use cashcraft_engine::rules::{Matches, Place, Plan, Rule, Scope, Sign, broken_message, count_matches, parse_tags};
 use egui::{self, Color32, Frame, Margin, RichText, Ui, Vec2};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
@@ -74,7 +74,7 @@ impl RuleForm {
 }
 
 /// How many match, and whether those are all.
-pub type Counted = std::result::Result<(usize, bool), String>;
+pub type Counted = std::result::Result<Matches, String>;
 
 /// How long a rule stays as it is before it is counted.
 const PAUSE: Duration = Duration::from_millis(250);
@@ -393,13 +393,22 @@ impl App {
         }
         ui.add_space(6.0);
         match f.count() {
-            Some(Ok((n, whole))) => {
-                let text = if whole {
+            Some(Ok(m)) => {
+                let n = m.matches;
+                let text = if m.whole {
                     trn(n, "It matches {n} transaction", "It matches {n} transactions")
                 } else {
                     trn(n, "It matches {n} transaction at least", "It matches {n} transactions at least")
                 };
                 ui.label(RichText::new(text).strong().color(pal().accent));
+                if m.by_hand > 0 {
+                    let text = trn(
+                        m.by_hand,
+                        "{n} of them has a category chosen by hand: it changes only with the box below ticked.",
+                        "{n} of them have a category chosen by hand: they change only with the box below ticked.",
+                    );
+                    ui.label(RichText::new(text).color(pal().muted));
+                }
             }
             Some(Err(e)) => {
                 ui.label(RichText::new(e).color(pal().amber));

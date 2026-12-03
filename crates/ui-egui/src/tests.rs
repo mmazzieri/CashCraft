@@ -685,12 +685,12 @@ fn rules_are_made_run_and_undone() {
             draw(&mut app);
             let Some(Dialog::Rule(f)) = &mut app.dialog else { panic!("no dialog") };
             assert!(f.first && f.rule.category_id == Some(category) && f.tags == "fun");
-            assert_eq!(wait(f), Ok((1, true)));
+            assert_eq!(wait(f).map(|m| (m.matches, m.by_hand, m.whole)), Ok((1, 1, true)), "chosen by hand");
             f.rule.payee = "zoo".into();
             assert_eq!(f.count(), None, "not while it is written");
-            assert_eq!(wait(f), Ok((2, true)));
+            assert_eq!(wait(f).map(|m| (m.matches, m.whole)), Ok((2, true)));
             f.max = "6".into();
-            assert_eq!(wait(f), Ok((1, true)));
+            assert_eq!(wait(f).map(|m| (m.matches, m.whole)), Ok((1, true)));
             f.max = "x".into();
             assert!(wait(f).is_err() && f.read().is_err());
             f.max.clear();

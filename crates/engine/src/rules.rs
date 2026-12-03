@@ -1232,7 +1232,7 @@ impl Db {
 
     fn change(&self, set: &Ruleset, t: &Transaction, scope: Scope) -> Option<Change> {
         let o = set.evaluate(&Subject::of(t));
-        let by_hand = t.category_id.is_some() && t.rules.category.is_none();
+        let by_hand = category_by_hand(t);
         let category = o.category.filter(|(_, c)| (!by_hand || scope.overwrite) && t.category_id != Some(*c));
         let source = Source::of(t);
         // What may be the user's stays: only the bank's text, or what a rule wrote, is replaced.
@@ -1582,19 +1582,38 @@ pub fn broken_message(broken: &[Broken]) -> String {
     if all.is_empty() { String::new() } else { trf("rules skipped: {list}", &[("list", &all.join("; "))]) }
 }
 
-/// How many transactions a rule that is not saved yet matches, until the time is over or `stop`: then the second
-/// value is false. Needs no data file, so that it can be done beside the window.
-pub fn count_matches(rule: &Rule, among: &[Transaction], limit: Duration, stop: &AtomicBool) -> Result<(usize, bool)> {
+/// What a rule that is not saved yet matches.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Matches {
+    pub matches: usize,
+    /// Of those, the ones whose category was chosen by hand: a run leaves them alone unless it overwrites.
+    pub by_hand: usize,
+    /// False when the count stopped before the end.
+    pub whole: bool,
+}
+
+/// How many transactions a rule that is not saved yet matches, until the time is over or `stop`: then it is not
+/// whole. Needs no data file, so that it can be done beside the window.
+pub fn count_matches(rule: &Rule, among: &[Transaction], limit: Duration, stop: &AtomicBool) -> Result<Matches> {
     let compiled = Compiled::new(&Rule { problem: None, ..rule.clone() })?;
     let start = Instant::now();
-    let mut n = 0;
+    let mut out = Matches::default();
     for t in among.iter().filter(|t| is_for_rules(t)) {
         if stop.load(Ordering::Relaxed) || start.elapsed() >= limit {
-            return Ok((n, false));
+            return Ok(out);
         }
-        n += usize::from(compiled.met(&Subject::of(t)).is_some());
+        if compiled.met(&Subject::of(t)).is_some() {
+            out.matches += 1;
+            out.by_hand += usize::from(category_by_hand(t));
+        }
     }
-    Ok((n, true))
+    out.whole = true;
+    Ok(out)
+}
+
+/// A category that the user chose, and not a rule.
+fn category_by_hand(t: &Transaction) -> bool {
+    t.category_id.is_some() && t.rules.category.is_none()
 }
 
 fn is_for_rules(t: &Transaction) -> bool {
