@@ -414,7 +414,8 @@ impl App {
                               In Automatic rules this run can be undone, as the last one: the one before can then no longer be."));
         if f.apply {
             ui.indent("ruleover", |ui| {
-                ui.checkbox(&mut f.overwrite, tr("Also those whose category or payee was set by hand"));
+                ui.checkbox(&mut f.overwrite, tr("Also those whose category or payee was set by hand"))
+                    .on_hover_text(tr("Tags that were removed by hand are put back too."));
             });
         }
         if !f.error.is_empty() {

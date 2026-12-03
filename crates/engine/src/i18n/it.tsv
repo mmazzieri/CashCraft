@@ -1455,3 +1455,4 @@ Also those whose category or payee was set by hand	Anche quelli con la categoria
 {n} transaction changed	{n} movimento modificato
 {n} transactions changed	{n} movimenti modificati
 rule {id} is skipped: {problem}	la regola {id} è saltata: {problem}
+Tags that were removed by hand are put back too.	Anche le etichette tolte a mano vengono rimesse.
