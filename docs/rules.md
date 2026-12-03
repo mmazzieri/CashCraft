@@ -52,8 +52,9 @@ with another statement. When a rule takes its place, because the user asked or o
 - When a rule is saved in the window, unless that is unticked: a run on all the transactions that this rule matches, and on
   no other, with every rule in its order (a rule before it may decide first). A category set by hand is replaced only when
   that is ticked too, and so are a payee that may be the user's and a tag that was removed. It is a run like the others:
-  it can be undone, and when it changes something it takes the place of the run that could be undone before. `preview_rules` and `apply_rules` with `scope` `all` and `rule` do the same; `add_rule` and `update_rule`
-  change no transaction by themselves.
+  it can be undone, and when it changes something it takes the place of the run that could be undone before. With
+  `scope` `all` and `rule`, `preview_rules` shows the same run without changing anything and `apply_rules` makes it;
+  `add_rule` and `update_rule` change no transaction by themselves.
 
 The transaction keeps the ids of the rules that set its category, payee and tags (`journal_postings.rules`). The mark of the category
 counts only while that is its category, and goes when a category is chosen by hand, even the same one. The categories of

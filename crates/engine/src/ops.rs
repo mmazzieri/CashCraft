@@ -763,7 +763,7 @@ fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "undo_rules",
-            description: "Undoes the last apply_rules that changed something. Transactions changed since stay as they are and are listed in skipped. Ask the user first, saying which run it is.",
+            description: "Undoes the last run of the rules that changed something: an apply_rules, or a rule saved in the window with Apply it now. Transactions changed since stay as they are and are listed in skipped. Ask the user first, saying which run it is.",
             schema: obj(json!({"run": n("The run: from apply_rules, or can_undo of list_rules.")}), &["run"]),
         },
         ToolDef {
