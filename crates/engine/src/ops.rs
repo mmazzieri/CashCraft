@@ -63,6 +63,7 @@ const SAVED: &str = "Use and remember the columns of this layout in this account
 const TAGS: &str = "Tags separated by commas.";
 const SCOPE: &str = "uncategorized (default): transactions without a category; all: the others too, for tags, payees and the categories that rules set.";
 const OVERWRITE: &str = "With scope all, also categories and payees set by hand; only if the user asked.";
+const OF_RULE: &str = "Id of a rule: only the transactions it matches, e.g. after add_rule or update_rule, which change no transaction by themselves; with scope all, as the window does on saving a rule. The other rules keep their order.";
 const ENVELOPE: &str = "Envelope: its numeric id, or its whole name (any case).";
 const OVERSPENDING: &str = "When the envelope ends a month below zero: carry (default: it starts the next month below zero until money is moved in) or next_month (it starts at zero and the amount is taken from next month's to be assigned).";
 const CATEGORY: &str = "Category: id, name or path \"Parent:Child\" (e.g. \"Home:Utilities\").";
@@ -226,7 +227,7 @@ fn scope_arg(a: &Value) -> Result<Scope> {
     if overwrite && !all {
         bail!(tr("what was set by hand is overwritten only with all the transactions"));
     }
-    Ok(Scope { all, overwrite })
+    Ok(Scope { all, overwrite, of_rule: opt_i64_strict(a, "rule")? })
 }
 
 fn with_rules(message: String, gone: usize) -> String {
@@ -708,7 +709,7 @@ fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "add_rule",
-            description: "Adds a rule: when all its conditions are met it gives a transaction a category, tags or a cleaner payee. The first rule that matches decides the category. With from_transaction, what is not given is taken from that transaction.",
+            description: "Adds a rule: when all its conditions are met it gives a transaction a category, tags or a cleaner payee. The first rule that matches decides the category. With from_transaction, what is not given is taken from that transaction. It changes no transaction: preview_rules with its id as rule shows the changes, and apply_rules with it makes them.",
             schema: obj(
                 rule_properties(json!({"from_transaction": n("Id of a transaction to categorize others like."),
                     "position": s("Where: last (default), or first (default with from_transaction).")})),
@@ -747,7 +748,7 @@ fn definitions() -> Vec<ToolDef> {
             name: "preview_rules",
             description: "What apply_rules would change, transaction by transaction, with the rules; changes nothing. Show it to the user, then pass its token to apply_rules.",
             schema: obj(
-                json!({"scope": s(SCOPE), "overwrite": b(OVERWRITE), "limit": n("How many changes to list (default 100).")}),
+                json!({"scope": s(SCOPE), "overwrite": b(OVERWRITE), "rule": n(OF_RULE), "limit": n("How many changes to list (default 100).")}),
                 &[],
             ),
         },
@@ -755,14 +756,14 @@ fn definitions() -> Vec<ToolDef> {
             name: "apply_rules",
             description: "Applies the rules to the transactions without a category, or to all. Transfers and splits are left alone. undo_rules undoes the last time.",
             schema: obj(
-                json!({"scope": s(SCOPE), "overwrite": b(OVERWRITE),
+                json!({"scope": s(SCOPE), "overwrite": b(OVERWRITE), "rule": n(OF_RULE),
                 "token": s("Token of preview_rules: refused if the changes would be others by now.")}),
                 &[],
             ),
         },
         ToolDef {
             name: "undo_rules",
-            description: "Undoes the last apply_rules that changed something. Transactions changed since stay as they are and are listed in skipped. Ask the user first, saying which run it is.",
+            description: "Undoes the last run of the rules that changed something: an apply_rules, or a rule saved in the window with Apply it now. Transactions changed since stay as they are and are listed in skipped. Ask the user first, saying which run it is.",
             schema: obj(json!({"run": n("The run: from apply_rules, or can_undo of list_rules.")}), &["run"]),
         },
         ToolDef {

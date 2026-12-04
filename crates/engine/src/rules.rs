@@ -750,6 +750,9 @@ pub struct Scope {
     pub all: bool,
     /// Also categories and payees that the user wrote.
     pub overwrite: bool,
+    /// Only the transactions that this rule matches, whatever the others say: those a rule just made or changed
+    /// is for.
+    pub of_rule: Option<i64>,
 }
 
 /// What a run on demand changes of a transaction.
@@ -1203,10 +1206,22 @@ impl Db {
     /// What a run on demand would change.
     pub fn plan_rules(&self, scope: Scope) -> Result<Plan> {
         let set = self.ruleset()?;
+        let only = match scope.of_rule {
+            Some(id) => Some(set.rules.iter().find(|c| c.rule.id == id).ok_or_else(|| {
+                match set.broken.iter().find(|b| b.id == id) {
+                    Some(b) => anyhow!(trf("rule {id} is skipped: {problem}", &[("id", &id), ("problem", &b.error)])),
+                    None => no_rule(id),
+                }
+            })?),
+            None => None,
+        };
         let mut changes = Vec::new();
         for t in self.transactions(&TxFilter { uncategorized: !scope.all, ..Default::default() })? {
             // Transfers, splits and entries of the chart are left to people.
             if !is_for_rules(&t) || (!scope.all && t.kind != TxKind::Uncategorized) {
+                continue;
+            }
+            if only.is_some_and(|c| c.met(&Subject::of(&t)).is_none()) {
                 continue;
             }
             changes.extend(self.change(&set, &t, scope));
@@ -1217,7 +1232,7 @@ impl Db {
 
     fn change(&self, set: &Ruleset, t: &Transaction, scope: Scope) -> Option<Change> {
         let o = set.evaluate(&Subject::of(t));
-        let by_hand = t.category_id.is_some() && t.rules.category.is_none();
+        let by_hand = category_by_hand(t);
         let category = o.category.filter(|(_, c)| (!by_hand || scope.overwrite) && t.category_id != Some(*c));
         let source = Source::of(t);
         // What may be the user's stays: only the bank's text, or what a rule wrote, is replaced.
@@ -1567,19 +1582,38 @@ pub fn broken_message(broken: &[Broken]) -> String {
     if all.is_empty() { String::new() } else { trf("rules skipped: {list}", &[("list", &all.join("; "))]) }
 }
 
-/// How many transactions a rule that is not saved yet matches, until the time is over or `stop`: then the second
-/// value is false. Needs no data file, so that it can be done beside the window.
-pub fn count_matches(rule: &Rule, among: &[Transaction], limit: Duration, stop: &AtomicBool) -> Result<(usize, bool)> {
+/// What a rule that is not saved yet matches.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Matches {
+    pub matches: usize,
+    /// Of those, the ones whose category was chosen by hand: a run leaves them alone unless it overwrites.
+    pub by_hand: usize,
+    /// False when the count stopped before the end.
+    pub whole: bool,
+}
+
+/// How many transactions a rule that is not saved yet matches, until the time is over or `stop`: then it is not
+/// whole. Needs no data file, so that it can be done beside the window.
+pub fn count_matches(rule: &Rule, among: &[Transaction], limit: Duration, stop: &AtomicBool) -> Result<Matches> {
     let compiled = Compiled::new(&Rule { problem: None, ..rule.clone() })?;
     let start = Instant::now();
-    let mut n = 0;
+    let mut out = Matches::default();
     for t in among.iter().filter(|t| is_for_rules(t)) {
         if stop.load(Ordering::Relaxed) || start.elapsed() >= limit {
-            return Ok((n, false));
+            return Ok(out);
         }
-        n += usize::from(compiled.met(&Subject::of(t)).is_some());
+        if compiled.met(&Subject::of(t)).is_some() {
+            out.matches += 1;
+            out.by_hand += usize::from(category_by_hand(t));
+        }
     }
-    Ok((n, true))
+    out.whole = true;
+    Ok(out)
+}
+
+/// A category that the user chose, and not a rule.
+fn category_by_hand(t: &Transaction) -> bool {
+    t.category_id.is_some() && t.rules.category.is_none()
 }
 
 fn is_for_rules(t: &Transaction) -> bool {

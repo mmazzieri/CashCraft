@@ -8,7 +8,7 @@ use anyhow::Result;
 use cashcraft_engine::db::{Account, Category, Db, Transaction, TxFilter};
 use cashcraft_engine::i18n::{lang, tr, trf, trn, with_lang};
 use cashcraft_engine::money::{fmt_date, fmt_plain, parse_amount};
-use cashcraft_engine::rules::{Place, Plan, Rule, Scope, Sign, broken_message, count_matches, parse_tags};
+use cashcraft_engine::rules::{Matches, Place, Plan, Rule, Scope, Sign, broken_message, count_matches, parse_tags};
 use egui::{self, Color32, Frame, Margin, RichText, Ui, Vec2};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
@@ -23,6 +23,10 @@ pub struct RuleForm {
     pub tags: String,
     /// Before the other rules.
     pub first: bool,
+    /// Applied, once saved, to the transactions it matches.
+    pub apply: bool,
+    /// Those too whose category or payee was set by hand.
+    pub overwrite: bool,
     /// What the live count is of.
     txs: Arc<Vec<Transaction>>,
     count: LiveCount,
@@ -39,6 +43,8 @@ impl RuleForm {
             tags: rule.tags.join(", "),
             rule,
             first,
+            apply: true,
+            overwrite: false,
             txs: Arc::new(db.transactions(&TxFilter::default())?),
             count: LiveCount::default(),
             error: String::new(),
@@ -68,7 +74,7 @@ impl RuleForm {
 }
 
 /// How many match, and whether those are all.
-pub type Counted = std::result::Result<(usize, bool), String>;
+pub type Counted = std::result::Result<Matches, String>;
 
 /// How long a rule stays as it is before it is counted.
 const PAUSE: Duration = Duration::from_millis(250);
@@ -293,6 +299,24 @@ impl App {
         }
     }
 
+    /// Saves the rule of a form and, when it says so, applies it to the transactions it matches, all of it or
+    /// nothing; what to tell.
+    pub(crate) fn save_rule(&self, r: &Rule, f: &RuleForm) -> Result<String> {
+        self.db.atomically(|| {
+            let (id, said) = match f.id {
+                Some(id) => (self.db.update_rule(r).map(|_| id)?, tr("Rule changed")),
+                None => (self.db.insert_rule(r, f.first)?, tr("Rule added")),
+            };
+            if !f.apply {
+                return Ok(said.to_string());
+            }
+            let scope = Scope { all: true, overwrite: f.overwrite, of_rule: Some(id) };
+            let n = self.db.run_rules(scope, None)?.changed;
+            let changed = trn(n, "{n} transaction changed", "{n} transactions changed");
+            Ok(format!("{said}; {changed}"))
+        })
+    }
+
     /// The rules that set something of a transaction, one a line.
     pub fn rules_of(&self, t: &Transaction) -> Result<String> {
         let all = self.db.rules()?;
@@ -369,13 +393,22 @@ impl App {
         }
         ui.add_space(6.0);
         match f.count() {
-            Some(Ok((n, whole))) => {
-                let text = if whole {
+            Some(Ok(m)) => {
+                let n = m.matches;
+                let text = if m.whole {
                     trn(n, "It matches {n} transaction", "It matches {n} transactions")
                 } else {
                     trn(n, "It matches {n} transaction at least", "It matches {n} transactions at least")
                 };
                 ui.label(RichText::new(text).strong().color(pal().accent));
+                if m.by_hand > 0 {
+                    let text = trn(
+                        m.by_hand,
+                        "{n} of them has a category chosen by hand, which changes only with the box below ticked.",
+                        "{n} of them have a category chosen by hand, which changes only with the box below ticked.",
+                    );
+                    ui.label(RichText::new(text).color(pal().muted));
+                }
             }
             Some(Err(e)) => {
                 ui.label(RichText::new(e).color(pal().amber));
@@ -385,16 +418,22 @@ impl App {
                 software::repaint_after(ui.ctx(), Duration::from_millis(50));
             }
         }
+        ui.checkbox(&mut f.apply, tr("Apply it now to the transactions it matches"))
+            .on_hover_text(tr("The order of the rules counts: a rule before this one may decide first. \
+                              In Automatic rules this run can be undone, as the last one: the one before can then no longer be."));
+        if f.apply {
+            ui.indent("ruleover", |ui| {
+                ui.checkbox(&mut f.overwrite, tr("Also those whose category or payee was set by hand"))
+                    .on_hover_text(tr("Tags that were removed by hand are put back too."));
+            });
+        }
         if !f.error.is_empty() {
             ui.label(RichText::new(&f.error).color(pal().red));
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if primary_button(ui, tr("Save")).clicked() {
-                let saved = f.read().and_then(|r| match f.id {
-                    Some(_) => self.db.update_rule(&r).map(|_| tr("Rule changed").to_string()),
-                    None => self.db.insert_rule(&r, f.first).map(|_| tr("Rule added").to_string()),
-                });
+                let saved = f.read().and_then(|r| self.save_rule(&r, f));
                 match saved {
                     Ok(m) => {
                         message = Some(Ok(m));
@@ -418,9 +457,9 @@ impl App {
         ui.label(RichText::new(tr("Transfers and splits are left alone.")).color(pal().muted));
         ui.add_space(6.0);
         ui.radio_value(&mut f.scope, Scope::default(), tr("Transactions without a category"));
-        let all = Scope { all: true, overwrite: false };
+        let all = Scope { all: true, overwrite: false, of_rule: None };
         ui.radio_value(&mut f.scope, all, tr("All: also tags, payees and the categories that rules set"));
-        let overwrite = Scope { all: true, overwrite: true };
+        let overwrite = Scope { all: true, overwrite: true, of_rule: None };
         ui.radio_value(&mut f.scope, overwrite, tr("All, also the categories and payees set by hand"));
         if f.plan.as_ref().is_none_or(|(of, _)| *of != f.scope) {
             match self.db.plan_rules(f.scope) {

@@ -152,7 +152,7 @@ fn rules_of_format_7_work_as_before() {
             db.apply_rules().unwrap();
             let t = db.transaction(later).unwrap();
             assert_eq!((t.payee.as_str(), t.memo.as_str()), (payee.trim(), memo.trim()));
-            db.run_rules(Scope { all: true, overwrite: true }, None).unwrap();
+            db.run_rules(Scope { all: true, overwrite: true, of_rule: None }, None).unwrap();
             let hit = old_match(&old, &payee, &memo);
             let rename = hit.map(|h| h.3.clone()).filter(|n| !n.is_empty());
             renames += usize::from(rename.is_some());
@@ -298,7 +298,7 @@ fn a_damaged_rule_is_reported_and_the_others_work() {
     assert_eq!(rules.iter().filter(|r| r.problem.is_some()).count(), 10, "{rules:?}");
     let res = import(&db, a, &csv("Data;Descrizione;Importo\n05/03/2026;Shop;-1,20\n"));
     assert_eq!((res.added, res.categorized, res.broken_rules.len()), (1, 1, 10));
-    let plan = db.plan_rules(Scope { all: true, overwrite: true }).unwrap();
+    let plan = db.plan_rules(Scope { all: true, overwrite: true, of_rule: None }).unwrap();
     assert_eq!(plan.broken.len(), 10);
     assert!(broken_message(&plan.broken).contains("not valid"));
     let t = db.transactions(&TxFilter::default()).unwrap().remove(0);
@@ -426,7 +426,7 @@ fn importing_again_after_a_clean_up_adds_nothing() {
     assert_eq!(keys(&db), plain);
     again(&db, "applied");
     // Done again it changes nothing: a payee is not cleaned up twice.
-    assert_eq!(db.run_rules(Scope { all: true, overwrite: true }, None).unwrap().changed, 0);
+    assert_eq!(db.run_rules(Scope { all: true, overwrite: true, of_rule: None }, None).unwrap().changed, 0);
     db.undo_rules().unwrap();
     again(&db, "undone");
     // Imported for the first time with the rule, the keys are the same.
@@ -482,7 +482,7 @@ fn duplicates_and_transfers_are_found_after_a_clean_up() {
     assert_eq!((res.added, res.adopted.len()), (0, 1));
     let side = db.transaction(into).unwrap();
     assert_eq!((side.payee.as_str(), side.kind), ("Moved", TxKind::Transfer));
-    assert_eq!(db.run_rules(Scope { all: true, overwrite: true }, None).unwrap().changed, 1);
+    assert_eq!(db.run_rules(Scope { all: true, overwrite: true, of_rule: None }, None).unwrap().changed, 1);
     assert_eq!(db.transaction(into).unwrap().payee, "Moved");
     // A cleaned up line can become a transfer, and one that is joined keeps what the bank wrote and its tags.
     let one = add(&db, a, "moved out", "", -700);
@@ -535,11 +535,11 @@ fn what_the_user_set_is_kept_unless_asked() {
     assert_eq!((get(ruled).payee.as_str(), get(ruled).rules.category), ("Shop", Some(id)));
     assert!(get(split).kind == TxKind::Split && get(split).tags.is_empty() && get(side).tags.is_empty());
     // The token of other changes.
-    assert!(db.run_rules(Scope { all: true, overwrite: false }, Some(&plan.token)).is_err());
+    assert!(db.run_rules(Scope { all: true, overwrite: false, of_rule: None }, Some(&plan.token)).is_err());
     // With all: what rules set follows them, what was set by hand does not; a removed tag does not come back.
     db.set_tags(ruled, &[]).unwrap();
     db.update_rule(&Rule { id, category_id: Some(y), ..rule.clone() }).unwrap();
-    db.run_rules(Scope { all: true, overwrite: false }, None).unwrap();
+    db.run_rules(Scope { all: true, overwrite: false, of_rule: None }, None).unwrap();
     assert_eq!((get(ruled).category.as_str(), get(ruled).tags.len()), ("Y", 0));
     assert_eq!((get(by_hand).category.as_str(), get(by_hand).payee.as_str()), ("Z", "Shop"));
     assert_eq!((get(by_hand).tags, get(by_hand).rules.category), (vec!["t".to_string()], None));
@@ -559,9 +559,9 @@ fn what_the_user_set_is_kept_unless_asked() {
     db.update_transaction(written, &edit).unwrap();
     assert_eq!(get(written).rules.category, Some(id));
     db.update_rule(&Rule { id, category_id: Some(x), ..rule }).unwrap();
-    db.run_rules(Scope { all: true, overwrite: false }, None).unwrap();
+    db.run_rules(Scope { all: true, overwrite: false, of_rule: None }, None).unwrap();
     assert_eq!((get(ruled).category.as_str(), get(written).category.as_str()), ("Y", "X"));
-    db.run_rules(Scope { all: true, overwrite: true }, None).unwrap();
+    db.run_rules(Scope { all: true, overwrite: true, of_rule: None }, None).unwrap();
     for id in [by_hand, written, ruled] {
         assert_eq!((get(id).category.as_str(), get(id).payee.as_str(), get(id).tags.len()), ("X", "Shop", 1));
     }
@@ -591,7 +591,7 @@ fn a_run_is_undone_in_one_step() {
     let before = postings(&db);
     let rule = Rule { tags: vec!["t".into()], ..re("^(shop) (.)", "$2 $1") };
     db.insert_rule(&Rule { category_id: Some(x), ..rule }, false).unwrap();
-    let all = Scope { all: true, overwrite: true };
+    let all = Scope { all: true, overwrite: true, of_rule: None };
     assert_eq!(db.run_rules(all, None).unwrap().changed, 8);
     let after = postings(&db);
     assert_ne!(after, before);
@@ -758,7 +758,7 @@ fn tags_are_searched_listed_and_kept() {
     assert_eq!(db.tags().unwrap().len(), 1);
     // What the bank wrote is found too.
     db.insert_rule(&Rule { rename_payee: "Rail".into(), ..words("train", None) }, true).unwrap();
-    db.run_rules(Scope { all: true, overwrite: true }, None).unwrap();
+    db.run_rules(Scope { all: true, overwrite: true, of_rule: None }, None).unwrap();
     db.update_transaction(
         two,
         &TxEdit { date: t.date, amount: -5, payee: "Rail".into(), memo: "".into(), ..Default::default() },
@@ -778,8 +778,8 @@ fn edit_of(t: &Transaction) -> TxEdit {
     }
 }
 
-const ALL: Scope = Scope { all: true, overwrite: false };
-const OVER: Scope = Scope { all: true, overwrite: true };
+const ALL: Scope = Scope { all: true, overwrite: false, of_rule: None };
+const OVER: Scope = Scope { all: true, overwrite: true, of_rule: None };
 
 fn one(db: &Db, a: i64, row: &str) -> Transaction {
     import(db, a, &csv(&format!("Data;Beneficiario;Descrizione;Importo\n05/03/2026;{row};-1,20\n")));
@@ -1157,9 +1157,46 @@ fn a_count_stops_when_it_is_told_or_takes_too_long() {
     let all = db.transactions(&TxFilter::default()).unwrap();
     let go = AtomicBool::new(false);
     let hour = Duration::from_secs(3600);
-    assert_eq!(count_matches(&words("shop", None), &all, hour, &go).unwrap(), (50, true));
-    assert_eq!(count_matches(&words("shop", None), &all, Duration::ZERO, &go).unwrap(), (0, false));
+    let count = |limit, go: &AtomicBool| count_matches(&words("shop", None), &all, limit, go).unwrap();
+    assert_eq!(count(hour, &go), Matches { matches: 50, by_hand: 0, whole: true });
+    assert!(!count(Duration::ZERO, &go).whole);
     go.store(true, Ordering::Relaxed);
-    assert_eq!(count_matches(&words("shop", None), &all, hour, &go).unwrap(), (0, false));
+    assert!(!count(hour, &go).whole);
     assert!(count_matches(&re("(", ""), &all, hour, &go).is_err());
+}
+
+/// A run for one rule, as one just made from a transaction: only the transactions it matches, in the order of
+/// all the rules, and what was set by hand only when asked.
+#[test]
+fn a_run_of_one_rule_touches_only_what_it_matches() {
+    let (db, a) = books();
+    let (zoo, other, park) = (cat(&db, "Zoo"), cat(&db, "Other"), cat(&db, "Park"));
+    let first = add(&db, a, "ZOO ROMA", "", -500);
+    let second = add(&db, a, "zoo milano", "", -700);
+    let by_hand = add(&db, a, "Zoo Napoli", "", -900);
+    db.set_category(by_hand, Some(other)).unwrap();
+    let unrelated = add(&db, a, "Bakery", "", -100);
+    let early = add(&db, a, "Zoo park", "", -300);
+    let bakery = db.insert_rule(&words("bakery", Some(other)), false).unwrap();
+    db.insert_rule(&words("park", Some(park)), false).unwrap();
+    let id = db.insert_rule(&words("zoo", Some(zoo)), false).unwrap();
+    let all = db.transactions(&TxFilter::default()).unwrap();
+    let counted = count_matches(&db.rule(id).unwrap(), &all, Duration::from_secs(60), &AtomicBool::new(false)).unwrap();
+    assert_eq!((counted.matches, counted.by_hand), (4, 1), "the form says which ones a run leaves alone");
+    let of_rule = Scope { of_rule: Some(id), ..ALL };
+    let plan = db.plan_rules(of_rule).unwrap();
+    let ids: Vec<i64> = plan.changes.iter().map(|c| c.id).collect();
+    assert!(ids.contains(&first) && ids.contains(&second) && ids.contains(&early), "{ids:?}");
+    assert!(!ids.contains(&unrelated) && !ids.contains(&by_hand), "{ids:?}");
+    assert_eq!(db.run_rules(of_rule, Some(&plan.token)).unwrap().changed, 3);
+    let category = |id| db.transaction(id).unwrap().category_id;
+    assert_eq!((category(first), category(second)), (Some(zoo), Some(zoo)));
+    assert_eq!(category(early), Some(park), "a rule before it decides first");
+    assert_eq!((category(by_hand), category(unrelated)), (Some(other), None));
+    db.run_rules(Scope { overwrite: true, ..of_rule }, None).unwrap();
+    assert_eq!((category(by_hand), category(unrelated)), (Some(zoo), None));
+    assert!(db.plan_rules(Scope { of_rule: Some(id + 1000), ..ALL }).is_err());
+    db.conn.execute("UPDATE transaction_rules SET pattern='(', is_regex=1 WHERE id=?1", [bakery]).unwrap();
+    assert!(db.plan_rules(Scope { of_rule: Some(bakery), ..ALL }).is_err(), "a skipped rule says so");
+    assert_sound(&db, "one rule");
 }
