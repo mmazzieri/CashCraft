@@ -1668,7 +1668,8 @@ fn the_sidebar_list_ends_above_the_settings() {
         }
         let mut app = App::new(db, None);
         let dir = std::env::temp_dir().join(format!("cashcraft-sidebar-{}", std::process::id()));
-        // The choice of updates adds its rows to the foot, as in the program.
+        // The data file and the choice of updates add their rows to the foot, as in the program.
+        app.file.home = Some(cashcraft_engine::store::Home { dir: dir.clone(), computer: "test".into() });
         app.updates = Some(crate::updates::Updates::new(dir.clone()));
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
@@ -1686,11 +1687,12 @@ fn the_sidebar_list_ends_above_the_settings() {
                 .max_by(|a, b| a.height().total_cmp(&b.height()))
                 .unwrap();
             let nodes = out.platform_output.accesskit_update.as_ref().map(|u| u.nodes.clone()).unwrap_or_default();
-            // The foot: its choices, and the button that checks for updates.
+            // The foot: its choices, the data file's button and the one that checks for updates.
             let foot = nodes
                 .iter()
                 .filter(|(_, n)| {
-                    n.role() == egui::accesskit::Role::ComboBox || n.label().is_some_and(|l| l.contains("Check now"))
+                    n.role() == egui::accesskit::Role::ComboBox
+                        || n.label().is_some_and(|l| l.contains("Check now") || l.starts_with('🗁'))
                 })
                 .filter_map(|(_, n)| n.bounds())
                 .map(|b| b.y0 as f32)
