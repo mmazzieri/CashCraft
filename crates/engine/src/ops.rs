@@ -809,7 +809,7 @@ fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "forecast",
-            description: "Projected balance of an account (or of every account in use) for the coming days: today's balance, then the transactions already in the books with a later date and every occurrence of the scheduled transactions (both sides of a scheduled transfer; those already due and not recorded count today). Gives each item with the balance after it, the lowest balance, and shortfall: the first day below the account's minimum and how much must come in before then to stay above it to the end. Only what is in the books or scheduled is projected.",
+            description: "Projected balance of an account (or of every account in use) for the coming days: today's balance, then the transactions already in the books with a later date and every occurrence of the scheduled transactions (both sides of a scheduled transfer; those already due and not recorded count today). Gives each item with the balance after it, the lowest balance, and shortfall: the first day below the account's minimum, needed (how much must come in by then to be back at the minimum that day) and needed_to_end (how much in all to stay at the minimum or above to the end). Only what is in the books or scheduled is projected.",
             schema: obj(
                 json!({"account": k("Account (default: every account in use)."), "days": n("Days ahead, 1 to 730 (default 90).")}),
                 &[],
@@ -1129,7 +1129,7 @@ fn month_arg(s: &str) -> Result<NaiveDate> {
 
 /// Converte ricorsivamente i campi in centesimi in euro.
 fn to_eur(v: Value) -> Value {
-    const KEYS: [&str; 28] = [
+    const KEYS: [&str; 29] = [
         "amount",
         "unit_price",
         "tax",
@@ -1158,6 +1158,7 @@ fn to_eur(v: Value) -> Value {
         "lowest",
         "end_balance",
         "needed",
+        "needed_to_end",
     ];
     match v {
         Value::Object(m) => {

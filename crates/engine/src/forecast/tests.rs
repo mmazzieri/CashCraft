@@ -1,5 +1,6 @@
 use super::*;
 use crate::db::{AccountKind, NewScheduled, NewTx};
+use crate::i18n::{Lang, with_lang};
 use crate::ledger::tests::assert_sound;
 use crate::money::parse_date;
 
@@ -45,8 +46,31 @@ fn a_monthly_payment_shows_the_first_day_below_zero_and_what_is_needed() {
     assert_eq!(s.date, rents[2]);
     assert_eq!(s.balance, f.lowest);
     assert_eq!(f.lowest + s.needed, 0);
+    assert_eq!(s.needed_to_end, s.needed);
     assert!(f.message().contains("below zero"));
+    assert!(!f.message().contains("in all"));
     assert_sound(&db, "forecast");
+}
+
+/// The amount of the warning is what its date asks for; the rents after it are said apart (#80).
+#[test]
+fn the_warning_asks_for_what_its_date_needs_and_tells_the_rest_apart() {
+    let db = Db::open_in_memory().unwrap();
+    let bank = db.add_account("Bank", AccountKind::Bank, "EUR", 10_000, "").unwrap();
+    every_month(&db, bank, None, -40_000, "Rent", "2026-01-31");
+    let f = db.forecast(bank, day("2026-01-15"), 90).unwrap();
+    let s = f.shortfall.clone().unwrap();
+    // Below zero with the first rent: what that day needs is what puts its balance back at zero.
+    assert_eq!(s.date, day("2026-01-31"));
+    assert_eq!(s.balance + s.needed, 0);
+    // The two rents after it make the whole horizon need more, and the message says so on its own.
+    assert!(s.needed_to_end > s.needed);
+    assert_eq!(f.lowest + s.needed_to_end, 0);
+    let message = with_lang(Lang::En, || f.message());
+    assert!(message.contains(&fmt_eur(s.needed)), "{message}");
+    assert!(message.contains(&fmt_eur(s.needed_to_end)), "{message}");
+    assert!(message.find(&fmt_eur(s.needed)) < message.find(&fmt_eur(s.needed_to_end)), "{message}");
+    assert_sound(&db, "first shortfall");
 }
 
 #[test]

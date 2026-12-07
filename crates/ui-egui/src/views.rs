@@ -205,6 +205,12 @@ impl App {
                 });
                 let used = bottom_used.inner;
                 ui.ctx().data_mut(|d| d.insert_temp(bottom_id, used));
+                // A foot of another height (the first frame, a line about updates, another data file) is drawn again
+                // at once with the room it takes, so that the list never shows under it, not even until the next
+                // repaint (#79).
+                if (used - bottom).abs() > 0.5 {
+                    ui.ctx().request_discard("the foot of the sidebar changed height");
+                }
             });
     }
 
