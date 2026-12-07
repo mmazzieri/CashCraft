@@ -1656,3 +1656,52 @@ fn a_rule_made_from_a_transaction_is_applied_when_saved() {
         });
     }
 }
+
+/// The list of the sidebar scrolls above the settings at its foot and never under them, from the first frame and
+/// whatever the height of the window (#79).
+#[test]
+fn the_sidebar_list_ends_above_the_settings() {
+    with_lang(Lang::En, || {
+        let db = Db::open_in_memory().unwrap();
+        for i in 0..14 {
+            db.add_account(&format!("Account {i}"), AccountKind::Bank, "EUR", 0, "").unwrap();
+        }
+        let mut app = App::new(db, None);
+        let dir = std::env::temp_dir().join(format!("cashcraft-sidebar-{}", std::process::id()));
+        // The choice of updates adds its rows to the foot, as in the program.
+        app.updates = Some(crate::updates::Updates::new(dir.clone()));
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        for (frame, height) in [560.0, 560.0, 420.0, 900.0, 380.0].into_iter().enumerate() {
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, height));
+            let input = egui::RawInput { screen_rect: Some(screen), time: Some(frame as f64), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| app.sidebar(ui));
+            out.textures_delta.clear();
+            // The list is what is drawn clipped to less than the window: the tallest such clip is its view.
+            let list = out
+                .shapes
+                .iter()
+                .map(|s| s.clip_rect)
+                .filter(|c| c.height() < screen.height())
+                .max_by(|a, b| a.height().total_cmp(&b.height()))
+                .unwrap();
+            let nodes = out.platform_output.accesskit_update.as_ref().map(|u| u.nodes.clone()).unwrap_or_default();
+            // The foot: its choices, and the button that checks for updates.
+            let foot = nodes
+                .iter()
+                .filter(|(_, n)| {
+                    n.role() == egui::accesskit::Role::ComboBox || n.label().is_some_and(|l| l.contains("Check now"))
+                })
+                .filter_map(|(_, n)| n.bounds())
+                .map(|b| b.y0 as f32)
+                .min_by(f32::total_cmp)
+                .unwrap();
+            assert!(
+                list.bottom() <= foot,
+                "frame {frame}, height {height}: list to {}, settings from {foot}",
+                list.bottom()
+            );
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    });
+}
