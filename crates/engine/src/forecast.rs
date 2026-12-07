@@ -42,9 +42,11 @@ pub struct Shortfall {
     pub date: NaiveDate,
     /// The balance on that day.
     pub balance: Cents,
-    /// What must come in before that day for the balance to stay at the minimum or above to the end
-    /// of the horizon.
+    /// What must come in by that day for its balance to be at the minimum: the minimum less `balance`.
     pub needed: Cents,
+    /// What must come in, in all, for the balance to stay at the minimum or above to the end of the horizon:
+    /// `needed` and the later shortfalls. Equal to `needed` when nothing later takes it lower.
+    pub needed_to_end: Cents,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -87,7 +89,7 @@ impl Forecast {
 
     /// One line that says how the account goes.
     pub fn message(&self) -> String {
-        match (&self.shortfall, self.minimum) {
+        let first = match (&self.shortfall, self.minimum) {
             (Some(s), Some(0)) => trf(
                 "{account}: below zero on {date}; {needed} must come in before then",
                 &[("account", &self.account), ("date", &fmt_date(s.date)), ("needed", &fmt_eur(s.needed))],
@@ -100,6 +102,18 @@ impl Forecast {
                 "{account}: lowest balance {lowest} on {date}",
                 &[("account", &self.account), ("lowest", &fmt_eur(self.lowest)), ("date", &fmt_date(self.lowest_date))],
             ),
+        };
+        // Later shortfalls, said apart with the end of the horizon, so that the amount above stays the one due by
+        // its date (#80).
+        match &self.shortfall {
+            Some(s) if s.needed_to_end > s.needed => format!(
+                "{first}; {}",
+                trf(
+                    "{total} in all to stay above it until {until}",
+                    &[("total", &fmt_eur(s.needed_to_end)), ("until", &fmt_date(self.until))],
+                )
+            ),
+            _ => first,
         }
     }
 }
@@ -274,7 +288,9 @@ impl Db {
         }
         let shortfall = match (first_below, minimum) {
             (Some((date, at)), Some(m)) => {
-                Some(Shortfall { date, balance: at, needed: m.checked_sub(lowest).ok_or_else(too_large)? })
+                let needed = m.checked_sub(at).ok_or_else(too_large)?;
+                let needed_to_end = m.checked_sub(lowest).ok_or_else(too_large)?;
+                Some(Shortfall { date, balance: at, needed, needed_to_end })
             }
             _ => None,
         };
