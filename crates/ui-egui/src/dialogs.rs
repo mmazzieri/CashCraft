@@ -9,6 +9,7 @@ use crate::gui::{
 use crate::reconcile::Unlock;
 use crate::software;
 use anyhow::Result;
+use cashcraft_engine::card_debits::END_OF_MONTH;
 use cashcraft_engine::cards::{CardStatement, PaymentProposal};
 use cashcraft_engine::db::{self, Account, AccountKind, Cents, NewScheduled, NewTx, Transaction, TxEdit};
 use cashcraft_engine::duplicates::{Choice, Decision, LikelyDuplicate};
@@ -249,6 +250,9 @@ impl App {
                             "The projected balance warns you of the first day it goes below this. Empty: zero, and no warning for a card or a loan.",
                         ));
                     });
+                    if f.kind == AccountKind::CreditCard {
+                        card_payment_rows(ui, f, &accounts);
+                    }
                     if f.id.is_some() {
                         form_row(ui, "", |ui| {
                             ui.checkbox(&mut f.archived, tr("Archived (hidden from the sidebar)"));
@@ -700,7 +704,8 @@ impl App {
                     if f.currency.trim() != f.old_currency {
                         self.db.set_account_currency(id, &f.currency)?;
                     }
-                    self.db.set_minimum_balance(id, minimum)
+                    self.db.set_minimum_balance(id, minimum)?;
+                    self.db.set_card_payment(id, f.card_payment())
                 })?;
                 Ok((tr("Account updated").into(), None))
             }
@@ -708,6 +713,7 @@ impl App {
                 let id = self.db.atomically(|| {
                     let id = self.db.add_account(&f.name, f.kind, &f.currency, opening, &f.iban)?;
                     self.db.set_minimum_balance(id, minimum)?;
+                    self.db.set_card_payment(id, f.card_payment())?;
                     Ok(id)
                 })?;
                 Ok((tr("Account created").into(), Some(id)))
@@ -1707,4 +1713,64 @@ pub(crate) fn repeat_note(f: &TxForm) -> String {
         },
         None => note,
     }
+}
+
+/// The rows of a credit card's form that say which account pays it and when (#85).
+fn card_payment_rows(ui: &mut Ui, f: &mut AccountForm, accounts: &[Account]) {
+    let payers: Vec<Account> = accounts
+        .iter()
+        .filter(|a| Some(a.id) != f.id && !matches!(a.kind, AccountKind::CreditCard | AccountKind::Loan))
+        .filter(|a| a.currency == f.currency.trim())
+        .cloned()
+        .collect();
+    form_row(ui, tr("Paid from"), |ui| {
+        let text = f
+            .paid_from
+            .and_then(|v| payers.iter().find(|a| a.id == v))
+            .map_or_else(|| tr("No account").to_string(), |a| a.name.clone());
+        egui::ComboBox::from_id_salt("cardpayer").selected_text(text).width(220.0).show_ui(ui, |ui| {
+            ui.selectable_value(&mut f.paid_from, None, tr("No account"));
+            let chosen = f.paid_from;
+            for a in payers.iter().filter(|a| !a.archived || chosen == Some(a.id)) {
+                ui.selectable_value(&mut f.paid_from, Some(a.id), format!("{} {}", kind_icon(a.kind), a.name));
+            }
+        })
+        .response
+        .on_hover_text(tr(
+            "The account the card's debit is taken from: its projected balance counts each debit, on the day it is due.",
+        ));
+    });
+    if f.paid_from.is_none() {
+        return;
+    }
+    form_row(ui, tr("Statement closes"), |ui| {
+        let day_text = |d: u32| {
+            if d == END_OF_MONTH {
+                tr("on the last day of the month").to_string()
+            } else {
+                trf("on day {day}", &[("day", &d)])
+            }
+        };
+        egui::ComboBox::from_id_salt("cardclosing").selected_text(day_text(f.closing_day)).width(220.0).show_ui(
+            ui,
+            |ui| {
+                for d in std::iter::once(END_OF_MONTH).chain(1..=31) {
+                    ui.selectable_value(&mut f.closing_day, d, day_text(d));
+                }
+            },
+        );
+    });
+    form_row(ui, tr("Debited"), |ui| {
+        let day_text = |d: u32| trf("on day {day} after the closing", &[("day", &d)]);
+        egui::ComboBox::from_id_salt("carddebit")
+            .selected_text(day_text(f.debit_day))
+            .width(220.0)
+            .show_ui(ui, |ui| {
+                for d in 1..=31 {
+                    ui.selectable_value(&mut f.debit_day, d, day_text(d));
+                }
+            })
+            .response
+            .on_hover_text(tr("A Saturday or a Sunday moves to the Monday."));
+    });
 }

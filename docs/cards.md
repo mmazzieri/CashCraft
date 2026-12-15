@@ -53,6 +53,29 @@ debit date, made by hand, counts as the payment, and the bank's line imported la
 or separating the transfer in the register, makes the bank's line uncategorized; the side of the card goes
 only if it was added and no statement has confirmed it.
 
+## The debit in the projected balance
+
+A credit card can name the account that pays it, in its form (*Paid from*), with `cashcraft-cli accounts paid-from`
+or with `set_card_payment`: an account that holds money, in the card's currency. With it come the day the
+statement closes (the last of the month unless another is chosen; a day the month lacks is its last) and the day of
+the debit, the first such day after the closing; a Saturday or a Sunday moves to the Monday. The setting is kept
+beside the tables, like the minimum of an account (`meta`, `card_payment:<card>`), so the format of the file does not
+change; deleting either account forgets it.
+
+The projected balance of the paying account then counts each debit as money going out, and that of the card the
+same money coming in:
+
+- the last statement imported, when no payment is linked to it, for its own amount on its debit date (one up to
+  10 days past counts today), unless a transfer into the card or a transaction of the paying account of that amount
+  is in the books near that date;
+- what the card owes beyond it, at the debit of the statement it falls in by its date: what is in the books, then
+  what is booked with a later date or scheduled on the card. Money that comes into the card between a closing and
+  its debit, such as a payment made by hand or a transfer scheduled by the user, is taken off that debit, so the
+  paying account pays it once.
+
+A card with nobody paying it changes no other account. Older statements whose payment was never linked are not
+counted again: what the card still owes for them goes to the next debit.
+
 ## Not verified yet
 
 The layout was seen on one statement with its contents hidden. To be confirmed on others: how a refund is

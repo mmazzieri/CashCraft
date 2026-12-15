@@ -287,6 +287,18 @@ pub enum AccountsCmd {
         #[arg(allow_hyphen_values = true)]
         amount: Option<String>,
     },
+    /// Say which account pays a credit card, so that the forecast counts its debits; without an account, none
+    #[command(visible_alias = "addebito")]
+    PaidFrom {
+        card: String,
+        account: Option<String>,
+        /// Day of the month the statement closes (default: the last day)
+        #[arg(long)]
+        closing_day: Option<i64>,
+        /// Day of the month of the debit, the first after the closing (default 15)
+        #[arg(long)]
+        debit_day: Option<i64>,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -1048,6 +1060,15 @@ pub fn run(db: &Db, guard: &Guard, cmd: Cmd, as_json: bool) -> Result<()> {
             AccountsCmd::Minimum { account, amount } => {
                 ("set_minimum_balance", args(&[("account", v(account)), ("minimum", o(&amount))]))
             }
+            AccountsCmd::PaidFrom { card, account, closing_day, debit_day } => (
+                "set_card_payment",
+                args(&[
+                    ("card", v(card)),
+                    ("account", o(&account)),
+                    ("closing_day", closing_day.map(|d| json!(d))),
+                    ("debit_day", debit_day.map(|d| json!(d))),
+                ]),
+            ),
         },
         Cmd::Tx(c) => match c {
             TxCmd::List { account, category, from, to, search, tag, uncategorized, limit } => (

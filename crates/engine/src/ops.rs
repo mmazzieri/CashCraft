@@ -319,7 +319,7 @@ fn definitions() -> Vec<ToolDef> {
     vec![
         ToolDef {
             name: "list_accounts",
-            description: "Lists the accounts with their balance and the total net worth.",
+            description: "Lists the accounts with their balance and the total net worth; card_payments says which account pays each credit card that has one (set_card_payment).",
             schema: obj(json!({"include_archived": b("Include archived accounts.")}), &[]),
         },
         ToolDef {
@@ -809,7 +809,7 @@ fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "forecast",
-            description: "Projected balance of an account (or of every account in use) for the coming days: today's balance, then the transactions already in the books with a later date and every occurrence of the scheduled transactions (both sides of a scheduled transfer; those already due and not recorded count today). Gives each item with the balance after it, the lowest balance, and shortfall: the first day below the account's minimum, needed (how much must come in by then to be back at the minimum that day) and needed_to_end (how much in all to stay at the minimum or above to the end). Only what is in the books or scheduled is projected.",
+            description: "Projected balance of an account (or of every account in use) for the coming days: today's balance, then the transactions already in the books with a later date and every occurrence of the scheduled transactions (both sides of a scheduled transfer; those already due and not recorded count today). A credit card with a paying account (set_card_payment) adds its debits, on that account and on the card (card_id): the last imported statement not paid yet for its amount, and what the card owes beyond it, or will owe from what is booked or scheduled on it, at the debit of the statement it falls in. Gives each item with the balance after it, the lowest balance, and shortfall: the first day below the account's minimum, needed (how much must come in by then to be back at the minimum that day) and needed_to_end (how much in all to stay at the minimum or above to the end). Only what is in the books or scheduled is projected.",
             schema: obj(
                 json!({"account": k("Account (default: every account in use)."), "days": n("Days ahead, 1 to 730 (default 90).")}),
                 &[],
@@ -819,6 +819,16 @@ fn definitions() -> Vec<ToolDef> {
             name: "set_minimum_balance",
             description: "Sets the minimum balance of an account, used by forecast; without minimum (or null) takes it away. Without one, an account that holds money has zero, and a credit card or loan has none.",
             schema: obj(json!({"account": k(ACCOUNT), "minimum": k(AMOUNT)}), &["account"]),
+        },
+        ToolDef {
+            name: "set_card_payment",
+            description: "Says which account pays a credit card, the day its statement closes and the day it is debited; forecast then counts each debit on that account and on the card. Without account (or null), no account pays it.",
+            schema: obj(
+                json!({"card": k("The credit card."), "account": k("The account that pays it, which holds money, in the card's currency."),
+                       "closing_day": n("Day of the month the statement closes, 1 to 31 (default: the last day of the month)."),
+                       "debit_day": n("Day of the month of the debit, the first one after the closing, 1 to 31 (default 15); a Saturday or Sunday moves to the Monday.")}),
+                &["card"],
+            ),
         },
         ToolDef {
             name: "export_csv",
@@ -1511,7 +1521,11 @@ fn call_op(db: &Db, name: &str, a: &Value, roots: Option<&Roots>) -> Result<Valu
     Ok(match name {
         "list_accounts" => {
             let accts = db.accounts(opt_bool(a, "include_archived")?)?;
-            json!({"accounts": accts, "net_worth": db.net_worth(None)?})
+            let cards: Vec<Value> = accts
+                .iter()
+                .filter_map(|c| db.card_payment(c.id).map(|p| json!({"card_id": c.id, "payment": p})))
+                .collect();
+            json!({"accounts": accts, "card_payments": cards, "net_worth": db.net_worth(None)?})
         }
         "create_account" => {
             let kind = match opt_str(a, "kind") {
@@ -2363,6 +2377,32 @@ fn call_op(db: &Db, name: &str, a: &Value, roots: Option<&Roots>) -> Result<Valu
                 Some(m) => trf("minimum of {account}: {amount}", &[("account", &acc.name), ("amount", &fmt_eur(m))]),
                 None => trf("{account} has no minimum of its own", &[("account", &acc.name)]),
             }})
+        }
+        "set_card_payment" => {
+            let card = db.find_account(&req_str(a, "card")?)?;
+            let account = opt_str(a, "account").filter(|v| !v.trim().is_empty());
+            let day = |k: &str, default: u32| -> Result<u32> {
+                match opt_i64_strict(a, k)? {
+                    None => Ok(default),
+                    Some(d) => u32::try_from(d).map_err(|_| anyhow!(trf("{key} is not a day", &[("key", &k)]))),
+                }
+            };
+            match account {
+                Some(acc) => {
+                    let from = db.find_account(&acc)?;
+                    let p = crate::card_debits::CardPayment {
+                        account_id: from.id,
+                        closing_day: day("closing_day", crate::card_debits::END_OF_MONTH)?,
+                        debit_day: day("debit_day", crate::card_debits::DEFAULT_DEBIT_DAY)?,
+                    };
+                    db.set_card_payment(card.id, Some(p))?;
+                    json!({"card_payment": p, "message": trf("{card} is paid from {account}", &[("card", &card.name), ("account", &from.name)])})
+                }
+                None => {
+                    db.set_card_payment(card.id, None)?;
+                    json!({"message": trf("no account pays {card}", &[("card", &card.name)])})
+                }
+            }
         }
         "export_csv" => {
             let mut f = TxFilter { from: opt_date(a, "from")?, to: opt_date(a, "to")?, ..Default::default() };

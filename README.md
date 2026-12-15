@@ -59,7 +59,9 @@
 - **Projected balance**: each account day by day for the next 90 days, from today's balance, the transactions
   already in the books with a later date and the scheduled ones. The overview, the account's register and the
   scheduled view say on which day it first goes below its minimum (zero unless set in the account) and how much
-  must come in before then; `cashcraft-cli forecast` and MCP say the same.
+  must come in before then; `cashcraft-cli forecast` and MCP say the same. A credit card that names the account
+  paying it puts each debit in that account's projection, on the day it is due
+  ([docs/cards.md](docs/cards.md)).
 - **Reconciliation** with the bank statement: its balance against the cleared balance of the books, with the
   difference in sight; its lines matched with the transactions, exactly first, then by amount and date, always
   confirmed by you. Reconciled transactions ask before their amount, date or account change. See

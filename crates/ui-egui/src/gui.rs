@@ -377,7 +377,23 @@ pub struct AccountForm {
     pub archived: bool,
     /// The balance the projection warns about; empty for the one of its kind.
     pub minimum: String,
+    /// For a credit card: the account that pays it, and the days of the statement and the debit (#85).
+    pub paid_from: Option<i64>,
+    pub closing_day: u32,
+    pub debit_day: u32,
     pub error: String,
+}
+
+impl AccountForm {
+    /// How the card of the form is paid: nothing for another kind of account, or without a paying account.
+    pub fn card_payment(&self) -> Option<cashcraft_engine::card_debits::CardPayment> {
+        let account_id = self.paid_from.filter(|_| self.kind == AccountKind::CreditCard)?;
+        Some(cashcraft_engine::card_debits::CardPayment {
+            account_id,
+            closing_day: self.closing_day,
+            debit_day: self.debit_day,
+        })
+    }
 }
 
 /// How a repetition ends, as a form has it.

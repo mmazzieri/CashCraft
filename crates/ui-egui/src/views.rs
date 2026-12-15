@@ -7,6 +7,7 @@ use crate::gui::{
     nav_item, or_report, pal, palette, primary_button, progress, section_title, small_caps,
 };
 use crate::reconcile::Unlock;
+use cashcraft_engine::card_debits::{DEFAULT_DEBIT_DAY, END_OF_MONTH};
 use cashcraft_engine::db::{self, Account, AccountKind, Category, Cents, Transaction, TxKind};
 use cashcraft_engine::envelopes::Mode;
 use cashcraft_engine::i18n::{tr, trf, trn};
@@ -102,6 +103,15 @@ impl App {
                                             iban: a2.iban.clone(),
                                             archived: a2.archived,
                                             minimum: self.db.minimum_balance(a2.id).map(fmt_plain).unwrap_or_default(),
+                                            paid_from: self.db.card_payment(a2.id).map(|p| p.account_id),
+                                            closing_day: self
+                                                .db
+                                                .card_payment(a2.id)
+                                                .map_or(END_OF_MONTH, |p| p.closing_day),
+                                            debit_day: self
+                                                .db
+                                                .card_payment(a2.id)
+                                                .map_or(DEFAULT_DEBIT_DAY, |p| p.debit_day),
                                             error: String::new(),
                                         }));
                                     }
@@ -132,6 +142,9 @@ impl App {
                                 iban: String::new(),
                                 archived: false,
                                 minimum: String::new(),
+                                paid_from: None,
+                                closing_day: END_OF_MONTH,
+                                debit_day: DEFAULT_DEBIT_DAY,
                                 error: String::new(),
                             }));
                         }

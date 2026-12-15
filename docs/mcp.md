@@ -39,7 +39,9 @@ scheduled transactions; the past due dates of one not recorded yet are counted t
 goes below `minimum`, with `needed`, what must come in by then for that day's balance to be at the minimum, and
 `needed_to_end`, what must come in in all to stay at the minimum or above to the end (the later shortfalls too). The
 minimum is the one set with `set_minimum_balance` (`minimum: null` takes it away), else zero, and none for a
-credit card or a loan. Nothing else is foreseen: what is neither booked nor scheduled is not in it.
+credit card or a loan. A credit card paid from an account (`set_card_payment`: `card`, `account`, `closing_day`,
+`debit_day`; without `account` nobody pays it) adds its debits to both forecasts, as items with `card_id`
+([cards.md](cards.md)); `list_accounts` gives them in `card_payments`. Nothing else is foreseen: what is neither booked nor scheduled is not in it.
 
 ## Investments
 

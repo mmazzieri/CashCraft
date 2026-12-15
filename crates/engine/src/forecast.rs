@@ -30,6 +30,9 @@ pub struct Item {
     /// The scheduled transaction it comes from; none for a transaction already in the books.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scheduled_id: Option<i64>,
+    /// The credit card whose debit it is (#85): on the account that pays it, or on the card.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub card_id: Option<i64>,
     /// How many past due dates of a scheduled transaction, not recorded yet, it counts today
     /// together (`amount` is their sum); 0 for anything due today or later.
     #[serde(skip_serializing_if = "is_zero")]
@@ -168,7 +171,7 @@ impl Db {
                 .find(|a| a.id == account_id)
                 .ok_or_else(|| anyhow!(tr("the account does not exist")))?;
             let scheduled = self.scheduled()?;
-            self.forecast_of(&a, &scheduled, today, days)
+            self.forecast_of(&a, &self.accounts(true)?, &scheduled, today, days)
         })
     }
 
@@ -176,18 +179,22 @@ impl Db {
     pub fn forecasts(&self, today: NaiveDate, days: i64) -> Result<Vec<Forecast>> {
         self.atomically(|| {
             let scheduled = self.scheduled()?;
-            self.accounts(false)?.iter().map(|a| self.forecast_of(a, &scheduled, today, days)).collect()
+            let all = self.accounts(true)?;
+            all.iter().filter(|a| !a.archived).map(|a| self.forecast_of(a, &all, &scheduled, today, days)).collect()
         })
     }
 
-    fn forecast_of(&self, a: &Account, scheduled: &[Scheduled], today: NaiveDate, days: i64) -> Result<Forecast> {
-        if !(1..=MAX_DAYS).contains(&days) {
-            bail!(trf("the days go from 1 to {max}", &[("max", &MAX_DAYS)]));
-        }
+    /// The balance of an account at the end of `today`, without what is dated later, and what changes it from
+    /// today to `until`: the transactions in the books with a later date and the scheduled ones. Not the debits of
+    /// the cards.
+    fn projected(
+        &self,
+        a: &Account,
+        scheduled: &[Scheduled],
+        today: NaiveDate,
+        until: NaiveDate,
+    ) -> Result<(Cents, Vec<Item>)> {
         let too_large = || anyhow!(tr("the amount is too large"));
-        let until = today
-            .checked_add_days(Days::new(days.unsigned_abs()))
-            .ok_or_else(|| anyhow!(tr("the date is not valid")))?;
         let mut items: Vec<Item> = Vec::new();
         // What is in the books with a later date: out of today's balance, into the days ahead.
         let later =
@@ -202,6 +209,7 @@ impl Db {
                     amount: t.amount,
                     balance: 0,
                     scheduled_id: None,
+                    card_id: None,
                     overdue: 0,
                 });
             }
@@ -241,6 +249,7 @@ impl Db {
                     amount: late_sum,
                     balance: 0,
                     scheduled_id: Some(s.id),
+                    card_id: None,
                     overdue: late,
                 };
                 items.push(item);
@@ -253,6 +262,7 @@ impl Db {
                     amount,
                     balance: 0,
                     scheduled_id: Some(s.id),
+                    card_id: None,
                     overdue: 0,
                 });
                 let next = advance(date, s.every, &s.unit);
@@ -260,6 +270,52 @@ impl Db {
                     break;
                 }
                 date = next;
+            }
+        }
+        Ok((balance, items))
+    }
+
+    fn forecast_of(
+        &self,
+        a: &Account,
+        accounts: &[Account],
+        scheduled: &[Scheduled],
+        today: NaiveDate,
+        days: i64,
+    ) -> Result<Forecast> {
+        if !(1..=MAX_DAYS).contains(&days) {
+            bail!(trf("the days go from 1 to {max}", &[("max", &MAX_DAYS)]));
+        }
+        let too_large = || anyhow!(tr("the amount is too large"));
+        let until = today
+            .checked_add_days(Days::new(days.unsigned_abs()))
+            .ok_or_else(|| anyhow!(tr("the date is not valid")))?;
+        let (balance, mut items) = self.projected(a, scheduled, today, until)?;
+        // The debits of the cards this account pays, and on a card those of its own (#85).
+        let debit = |date, payee: String, amount, card_id| Item {
+            date,
+            payee,
+            amount,
+            balance: 0,
+            scheduled_id: None,
+            card_id: Some(card_id),
+            overdue: 0,
+        };
+        for (card, p) in self.cards_paid_from(accounts, a.id) {
+            let (opening, ahead) = self.projected(&card, scheduled, today, until)?;
+            for d in self.card_debits(&card, &p, opening, &ahead, today, until)? {
+                let payee = trf("Debit of the card {card}", &[("card", &card.name)]);
+                items.push(debit(d.date, payee, d.amount.checked_neg().ok_or_else(too_large)?, card.id));
+            }
+        }
+        if a.kind == AccountKind::CreditCard
+            && let Some(p) = self.card_payment(a.id)
+            && let Some(from) = accounts.iter().find(|x| x.id == p.account_id)
+        {
+            let debits = self.card_debits(a, &p, balance, &items, today, until)?;
+            for d in debits {
+                let payee = trf("Paid from {account}", &[("account", &from.name)]);
+                items.push(debit(d.date, payee, d.amount, a.id));
             }
         }
         // A day counts with its balance at its end; within it, money in comes first.
