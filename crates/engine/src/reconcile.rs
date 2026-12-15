@@ -292,6 +292,28 @@ pub struct Start<'a> {
     pub rows: &'a [ParsedRow],
 }
 
+/// The transaction that records the difference of a reconciliation: money spent or received and never written
+/// down, such as the cash of a wallet counted against the books.
+#[derive(Clone, Debug, Default)]
+pub struct Difference {
+    /// Its category; none is *Uncategorized*. The rules do not run on it.
+    pub category_id: Option<i64>,
+    /// Empty: "Balance adjustment".
+    pub payee: String,
+    pub memo: String,
+}
+
+/// What [`Db::adjust_balance`] did.
+#[derive(Clone, Debug, Serialize)]
+pub struct Adjusted {
+    /// The reconciliation, finished.
+    pub reconciliation: Reconciliation,
+    /// The transaction of the difference; none when the books already had the balance.
+    pub transaction: Option<i64>,
+    /// The transactions up to the day that were not cleared and that the count confirmed.
+    pub ticked: usize,
+}
+
 /// What [`Db::start_reconciliation`] did.
 #[derive(Clone, Debug, Serialize)]
 pub struct Started {
@@ -1187,6 +1209,56 @@ impl Db {
                 params![id, now(), opening, currency],
             )?;
             self.reconciliation(id)
+        })
+    }
+
+    /// Records the difference of an open reconciliation as one transaction of the account, on the statement's day,
+    /// cleared and in the set: the books then have the balance of the statement. Refused when there is no
+    /// difference. Undoing the reconciliation leaves the transaction, as it leaves the lines it added.
+    pub fn record_difference(&self, id: i64, d: &Difference) -> Result<i64> {
+        self.atomically(|| {
+            let row = self.open_row(id)?;
+            let r = self.describe(&row)?;
+            if r.difference == 0 {
+                bail!(tr("the books have the balance of the statement already: there is no difference to record"));
+            }
+            let payee = d.payee.trim();
+            let new = NewTx {
+                account_id: row.account,
+                date: row.date,
+                amount: r.difference,
+                payee: if payee.is_empty() { tr("Balance adjustment").to_string() } else { payee.to_string() },
+                memo: d.memo.trim().to_string(),
+                category_id: d.category_id,
+                cleared: true,
+                import_hash: None,
+                import_marks: None,
+                card_row: false,
+            };
+            let posting =
+                self.add_with_rules(&new, None)?.ok_or_else(|| anyhow!(tr("the difference could not be recorded")))?;
+            self.join_set(&row, posting, None, None)?;
+            Ok(posting)
+        })
+    }
+
+    /// Brings an account to a balance counted on a day, such as the cash of a wallet, in one change: a
+    /// reconciliation with that balance takes every transaction of the account up to the day (cleared or not:
+    /// the count confirms them), the difference is recorded as one transaction, and the reconciliation is
+    /// finished. Refused while the account is being reconciled, or before the day of its last reconciliation.
+    pub fn adjust_balance(&self, account: i64, date: NaiveDate, balance: Cents, d: &Difference) -> Result<Adjusted> {
+        self.atomically(|| {
+            let started =
+                self.start_reconciliation(&Start { account, date, balance, source: Source::Typed, rows: &[] })?;
+            let row = self.open_row(started.id)?;
+            let rest: Vec<i64> = self.free_postings(&row)?.into_iter().map(|t| t.id).collect();
+            for t in &rest {
+                self.join_set(&row, *t, None, None)?;
+            }
+            let transaction =
+                if self.describe(&row)?.difference != 0 { Some(self.record_difference(started.id, d)?) } else { None };
+            let reconciliation = self.finish_reconciliation(started.id)?;
+            Ok(Adjusted { reconciliation, transaction, ticked: rest.len() })
         })
     }
 

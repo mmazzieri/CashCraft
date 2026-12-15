@@ -57,6 +57,22 @@ Undoing a match, unticking, or discarding the reconciliation puts back what was 
 of an added side, every key given, those that name the file of an older import too) only where the transaction is
 still the one taken: same account, amount and date. A line whose transaction is deleted is a line to match again.
 
+## A difference that is nobody's mistake
+
+Some money is never written down: the coffee paid in cash, a coin found in a pocket. *Record the difference* (the
+window, while no line of the statement is left to match; `record_reconciliation_difference`; `cashcraft-cli
+reconcile difference`) adds one transaction of the difference, on the statement's day, in the category chosen
+(*Uncategorized* if none), with the payee *Balance adjustment* unless another is given; the rules do not run on
+it. It is cleared and in the set, so the difference is zero and the reconciliation can be finished. It is a
+transaction like any other: discarding the reconciliation leaves it, as it leaves the lines added.
+
+*Adjust the balance* (`adjust_balance`; `cashcraft-cli reconcile adjust`) does it all in one change for a balance
+counted on a day, such as the cash of a wallet: it starts a reconciliation with that balance, ticks every
+transaction of the account up to that day, cleared or not (the count confirms them all), records the difference
+if there is one, and finishes. It is refused while the account is being reconciled and before the day of its last
+reconciliation; when it is refused nothing is written. When the books already agree nothing is added, and the
+count is still a reconciliation.
+
 ## Finishing and the lock
 
 Finishing is refused while the difference is not zero, and while a line of the statement is neither matched nor
@@ -109,8 +125,9 @@ taken for reconciled that is not as it was found.
 ## MCP, the command line and the phone
 
 `start_reconciliation`, `preview_reconciliation`, `match_reconciliation`, `unmatch_reconciliation`,
-`add_reconciliation_lines`, `clear_reconciliation_transactions`, `finish_reconciliation`, `undo_reconciliation` and
-`list_reconciliations`; `cashcraft-cli reconcile start|show|match|unmatch|add|clear|finish|undo|list`, and
+`add_reconciliation_lines`, `clear_reconciliation_transactions`, `record_reconciliation_difference`,
+`finish_reconciliation`, `undo_reconciliation`, `adjust_balance` and `list_reconciliations`;
+`cashcraft-cli reconcile start|show|match|unmatch|add|clear|difference|finish|undo|adjust|list`, and
 `--unreconcile` on the commands that may change reconciled transactions or accounts. Amounts of a reconciliation are
 exact decimal text. Each change takes the ids from the preview: lines by their number in the file, transactions by
 id. An agent proposes, the user confirms ([mcp.md](mcp.md)). The phone apps get the refusal in words for the user,

@@ -563,6 +563,25 @@ fn definitions() -> Vec<ToolDef> {
             ),
         },
         ToolDef {
+            name: "record_reconciliation_difference",
+            description: "Records the difference of an open reconciliation as one transaction of the account on the statement's day, cleared and ticked, so that the books have the balance of the statement and it can be finished: money spent or received and never written down, such as cash. Ask the user first, and for the category; the rules do not run on it.",
+            schema: obj(
+                json!({"id": n(RECONCILIATION), "category": k(CATEGORY), "payee": s("Payee (default: \"Balance adjustment\")."),
+                "memo": s("Notes.")}),
+                &["id"],
+            ),
+        },
+        ToolDef {
+            name: "adjust_balance",
+            description: "Brings an account to a balance counted on a day, such as the cash of a wallet, in one change: a reconciliation with that balance takes every transaction of the account up to the day (cleared or not: the count confirms them), the difference is recorded as one transaction with the category given, and the reconciliation is finished, so those transactions are locked. With no difference nothing is added and the reconciliation is finished all the same. Refused while the account is being reconciled. Ask the user first.",
+            schema: obj(
+                json!({"account": k(ACCOUNT), "balance": k("The balance counted, in the currency of the account, as the books have it: a debt is negative."),
+                "date": s(DATE), "category": k(CATEGORY), "payee": s("Payee of the difference (default: \"Balance adjustment\")."),
+                "memo": s("Notes.")}),
+                &["account", "balance"],
+            ),
+        },
+        ToolDef {
             name: "finish_reconciliation",
             description: "Finishes a reconciliation whose difference is 0.00 and whose lines are all matched or added: the cleared transactions up to its day are reconciled, and changing their amount, date or account, unclearing or deleting them is refused until the user confirms. Ask the user first.",
             schema: obj(json!({"id": n(RECONCILIATION)}), &["id"]),
@@ -1410,6 +1429,19 @@ fn start_reconciliation(db: &Db, a: &Value, roots: Option<&Roots>) -> Result<Val
     Ok(v)
 }
 
+/// The category, payee and notes of the transaction of a difference.
+fn difference_arg(db: &Db, a: &Value) -> Result<crate::reconcile::Difference> {
+    let category_id = match opt_str(a, "category") {
+        Some(c) if !c.trim().is_empty() => Some(db.find_category(&c)?.id),
+        _ => None,
+    };
+    Ok(crate::reconcile::Difference {
+        category_id,
+        payee: opt_str(a, "payee").unwrap_or_default(),
+        memo: opt_str(a, "memo").unwrap_or_default(),
+    })
+}
+
 /// The balance that an OFX statement or a list of movements states, against the books.
 fn ledger_balance(db: &Db, account: Option<i64>, t: &importer::Table) -> Result<Value> {
     let Some((stated, on)) = t.stated_balance() else {
@@ -1945,6 +1977,28 @@ fn call_op(db: &Db, name: &str, a: &Value, roots: Option<&Roots>) -> Result<Valu
                 trn(n, "{n} transaction no longer cleared", "{n} transactions no longer cleared")
             };
             reconciliation_json(db, id, a, Some(message))?
+        }
+        "record_reconciliation_difference" => {
+            let id = req_i64(a, "id")?;
+            let posting = db.record_difference(id, &difference_arg(db, a)?)?;
+            let mut v = reconciliation_json(db, id, a, Some(tr("difference recorded").into()))?;
+            put(&mut v, "transaction", serde_json::to_value(db.transaction(posting)?)?);
+            v
+        }
+        "adjust_balance" => {
+            let acc = db.find_account(&req_str(a, "account")?)?;
+            let date = opt_date(a, "date")?.unwrap_or_else(db::today);
+            let done = db.adjust_balance(acc.id, date, req_amount(a, "balance")?, &difference_arg(db, a)?)?;
+            let message = match done.transaction {
+                Some(_) => tr("balance adjusted: the difference was recorded and the account reconciled"),
+                None => tr("the books had that balance already: the account was reconciled"),
+            };
+            let transaction = match done.transaction {
+                Some(t) => serde_json::to_value(db.transaction(t)?)?,
+                None => Value::Null,
+            };
+            json!({"reconciliation": reconciliation_value(&done.reconciliation)?, "transaction": transaction,
+                   "ticked": done.ticked, "message": message})
         }
         "finish_reconciliation" => {
             let r = db.finish_reconciliation(req_i64(a, "id")?)?;

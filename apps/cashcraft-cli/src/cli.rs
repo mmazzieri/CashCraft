@@ -449,6 +449,35 @@ pub enum ReconcileCmd {
         #[arg(long)]
         not: bool,
     },
+    /// Record the difference as one transaction on the statement's day, so that it can be finished
+    Difference {
+        id: i64,
+        #[arg(long, short)]
+        category: Option<String>,
+        /// Default: "Balance adjustment"
+        #[arg(long, short)]
+        payee: Option<String>,
+        #[arg(long, short)]
+        memo: Option<String>,
+    },
+    /// Bring an account to a counted balance, such as cash: the difference is recorded and the account reconciled
+    Adjust {
+        #[arg(long, short)]
+        account: String,
+        /// The balance counted
+        #[arg(long, short, allow_hyphen_values = true)]
+        balance: String,
+        /// Default: today
+        #[arg(long, short)]
+        date: Option<String>,
+        #[arg(long, short)]
+        category: Option<String>,
+        /// Default: "Balance adjustment"
+        #[arg(long, short)]
+        payee: Option<String>,
+        #[arg(long, short)]
+        memo: Option<String>,
+    },
     /// Finish a reconciliation whose difference is zero: its transactions are locked
     Finish { id: i64 },
     /// Discard an open reconciliation, or undo the last finished one of its account
@@ -1214,6 +1243,21 @@ pub fn run(db: &Db, guard: &Guard, cmd: Cmd, as_json: bool) -> Result<()> {
             ReconcileCmd::Clear { id, transactions, not } => (
                 "clear_reconciliation_transactions",
                 args(&[("id", v(id)), ("transactions", v(transactions)), ("cleared", v(!not))]),
+            ),
+            ReconcileCmd::Difference { id, category, payee, memo } => (
+                "record_reconciliation_difference",
+                args(&[("id", v(id)), ("category", o(&category)), ("payee", o(&payee)), ("memo", o(&memo))]),
+            ),
+            ReconcileCmd::Adjust { account, balance, date, category, payee, memo } => (
+                "adjust_balance",
+                args(&[
+                    ("account", v(account)),
+                    ("balance", v(balance)),
+                    ("date", o(&date)),
+                    ("category", o(&category)),
+                    ("payee", o(&payee)),
+                    ("memo", o(&memo)),
+                ]),
             ),
             ReconcileCmd::Finish { id } => ("finish_reconciliation", args(&[("id", v(id))])),
             ReconcileCmd::Undo { id } => ("undo_reconciliation", args(&[("id", v(id))])),

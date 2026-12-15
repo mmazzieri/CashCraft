@@ -62,7 +62,9 @@
   must come in before then; `cashcraft-cli forecast` and MCP say the same.
 - **Reconciliation** with the bank statement: its balance against the cleared balance of the books, with the
   difference in sight; its lines matched with the transactions, exactly first, then by amount and date, always
-  confirmed by you. Reconciled transactions ask before their amount, date or account change. See
+  confirmed by you. Reconciled transactions ask before their amount, date or account change. Money never written
+  down, such as cash spent, is recorded as one transaction for the difference, and a counted balance can be set in
+  one step (`cashcraft-cli reconcile adjust -a Wallet -b 42,50 -c Groceries`). See
   [docs/reconcile.md](docs/reconcile.md).
 - **Italian bank CSV and Excel 97 (`.xls`) import**, BPER's included: detects the encoding (UTF-8 or Windows-1252), the separator, the
   heading lines to skip and the columns by name (*Data contabile*, *Data valuta*, *Descrizione*,
