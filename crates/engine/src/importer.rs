@@ -23,7 +23,7 @@ use crate::money::{DateOrder, parse_amount_with, parse_date, parse_date_as};
 use crate::ofx::{self, Correction, Ofx, OfxStatement};
 use crate::rules::Broken;
 use crate::transfers::near;
-use crate::{pdf, xls};
+use crate::{pdf, xls, xlsx};
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
@@ -41,6 +41,7 @@ const MAX_PROBLEMS: usize = 100;
 /// How many sides of transfers a row is compared with.
 const MAX_SIDES: usize = 20;
 const EXCEL: &str = "Excel 97-2003";
+const XLSX: &str = "Excel";
 const PDF: &str = "PDF";
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -203,7 +204,7 @@ impl Table {
         match (&self.statement, &self.ofx) {
             (Some(_), _) => Format::Pdf,
             (_, Some(_)) => Format::Ofx,
-            _ if self.encoding == EXCEL => Format::Xls,
+            _ if self.encoding == EXCEL || self.encoding == XLSX => Format::Xls,
             _ if self.encoding == PDF => Format::Pdf,
             _ => Format::Csv,
         }
@@ -269,11 +270,15 @@ pub fn read_text(path: &Path) -> Result<(String, &'static str)> {
     Ok(decode(&read_bytes(path)?))
 }
 
-/// Reads a statement, CSV, Excel 97-2003, OFX or PDF of a card, and finds its columns.
+/// Reads a statement, CSV, Excel (97-2003 or 2007+, whatever the file's extension), OFX or PDF of a card, and finds its
+/// columns.
 pub fn load(path: &Path) -> Result<Table> {
     let bytes = read_bytes(path)?;
     if xls::is_xls(&bytes) {
         return Ok(table(xls::rows(&bytes)?, b'\t', EXCEL));
+    }
+    if xlsx::is_xlsx(&bytes) {
+        return Ok(table(xlsx::rows(&bytes)?, b'\t', XLSX));
     }
     if pdf::is_pdf(&bytes) {
         return Ok(match pdf::document(&bytes)? {
@@ -1312,6 +1317,9 @@ pub(crate) mod tests {
         if xls::is_xls(bytes) {
             return load_bytes(bytes);
         }
+        if xlsx::is_xlsx(bytes) {
+            return Ok(table(xlsx::rows(bytes)?, b'\t', XLSX));
+        }
         if ofx::is_ofx(bytes) {
             let (o, e) = ofx::read(bytes)?;
             return Ok(ofx_table(o, e));
@@ -1328,6 +1336,7 @@ pub(crate) mod tests {
         let ofx = ofx::tests::sgml();
         let two = ofx::tests::xml();
         let book = bper();
+        let workbook = excel_2007();
         let pieces = [
             "\"",
             ";",
@@ -1358,7 +1367,9 @@ pub(crate) mod tests {
             "FITID",
         ];
         let start = std::time::Instant::now();
-        for (name, good) in [("csv", csv), ("ofx 1", ofx.as_bytes()), ("ofx 2", two.as_bytes()), ("xls", &book)] {
+        for (name, good) in
+            [("csv", csv), ("ofx 1", ofx.as_bytes()), ("ofx 2", two.as_bytes()), ("xls", &book), ("xlsx", &workbook)]
+        {
             let mut r = Seeded(0x9E37_79B9_7F4A_7C15);
             let until = start.elapsed() + std::time::Duration::from_secs(3);
             let mut n = 0;
@@ -1642,6 +1653,109 @@ pub(crate) mod tests {
             let mut bad = good.clone();
             bad[n] ^= 0xFF;
             if let Ok(t) = load_bytes(&bad) {
+                parse_rows(&t, &t.mapping, false);
+            }
+        }
+    }
+
+    /// An Excel 2007+ statement as a bank writes it: heading lines, shared and inline strings, days in a built-in and in
+    /// a custom date format, and a sheet before it with nothing in it.
+    pub(crate) fn excel_2007() -> Vec<u8> {
+        const MAIN: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        const REL: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
+        const TYPE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        let types = r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>"#;
+        let root = format!(
+            r#"<Relationships xmlns="{REL}"><Relationship Id="rId1" Type="{TYPE}/officeDocument" Target="xl/workbook.xml"/></Relationships>"#
+        );
+        let book = format!(
+            r#"<workbook xmlns="{MAIN}" xmlns:r="{R}"><sheets><sheet name="Vuoto" sheetId="1" r:id="rId1"/><sheet name="Movimenti" sheetId="2" r:id="rId2"/></sheets></workbook>"#
+        );
+        let rels = format!(
+            r#"<Relationships xmlns="{REL}"><Relationship Id="rId1" Type="{TYPE}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="{TYPE}/worksheet" Target="worksheets/sheet2.xml"/><Relationship Id="rId3" Type="{TYPE}/sharedStrings" Target="sharedStrings.xml"/><Relationship Id="rId4" Type="{TYPE}/styles" Target="styles.xml"/></Relationships>"#
+        );
+        let styles = format!(
+            r#"<styleSheet xmlns="{MAIN}"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts><cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="14"/></cellXfs></styleSheet>"#
+        );
+        let words = [
+            "Movimenti del conto",
+            "Data",
+            "Data valuta",
+            "Descrizione",
+            "Importo",
+            "Bar Esempio",
+            "BONIFICO DI PROVA",
+        ];
+        let items: String = words.iter().map(|w| format!("<si><t>{w}</t></si>")).collect();
+        let strings = format!(r#"<sst xmlns="{MAIN}" count="{0}" uniqueCount="{0}">{items}</sst>"#, words.len());
+        let empty = format!(r#"<worksheet xmlns="{MAIN}"><sheetData/></worksheet>"#);
+        let s = |r: &str, i: usize| format!(r#"<c r="{r}" t="s"><v>{i}</v></c>"#);
+        let rows = [
+            format!(r#"<row r="1">{}</row>"#, s("A1", 0)),
+            format!(r#"<row r="3">{}{}{}{}</row>"#, s("A3", 1), s("B3", 2), s("C3", 3), s("D3", 4)),
+            format!(r#"<row r="4"><c r="A4" s="1"><v>45988</v></c><c r="B4" s="2"><v>45989</v></c>{}<c r="D4"><v>-9.9</v></c></row>"#, s("C4", 5)),
+            format!(r#"<row r="5"><c r="A5" s="1"><v>45987</v></c><c r="B5" s="1"><v>45987</v></c>{}<c r="D5"><v>1234.5</v></c></row>"#, s("C5", 6)),
+            r#"<row r="6"><c r="A6" t="inlineStr"><is><t>02/05/2025</t></is></c><c r="C6" t="inlineStr"><is><t>COMMISSIONE</t></is></c><c r="D6" t="inlineStr"><is><t>-0,29</t></is></c></row>"#.to_string(),
+        ];
+        let sheet = format!(r#"<worksheet xmlns="{MAIN}"><sheetData>{}</sheetData></worksheet>"#, rows.concat());
+        craft_xlsx::testing::zip(&[
+            ("[Content_Types].xml", types.as_bytes()),
+            ("_rels/.rels", root.as_bytes()),
+            ("xl/workbook.xml", book.as_bytes()),
+            ("xl/_rels/workbook.xml.rels", rels.as_bytes()),
+            ("xl/styles.xml", styles.as_bytes()),
+            ("xl/sharedStrings.xml", strings.as_bytes()),
+            ("xl/worksheets/sheet1.xml", empty.as_bytes()),
+            ("xl/worksheets/sheet2.xml", sheet.as_bytes()),
+        ])
+        .unwrap()
+    }
+
+    /// BBVA saves its workbooks as `.excel`: they are read by what they hold, as an Excel 97 file is.
+    #[test]
+    fn excel_2007_statement_whatever_its_extension() {
+        let dir = std::env::temp_dir().join(format!("cashcraft-xlsx-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Movimenti.excel");
+        std::fs::write(&path, excel_2007()).unwrap();
+        let t = load(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(t.format(), Format::Xls);
+        let (rows, _) = parse_rows(&t, &t.mapping, false);
+        let mut got: Vec<_> = rows.iter().map(|r| (r.date.to_string(), r.amount, r.payee.as_str())).collect();
+        got.sort();
+        assert_eq!(
+            got,
+            [
+                ("2025-05-02".into(), -29, "COMMISSIONE"),
+                ("2025-11-26".into(), 123_450, "BONIFICO DI PROVA"),
+                ("2025-11-27".into(), -990, "Bar Esempio"),
+            ]
+        );
+        let db = Db::open_in_memory().unwrap();
+        let acc = db.add_account("A", crate::db::AccountKind::Bank, "EUR", 0, "").unwrap();
+        assert_eq!(import_rows(&db, acc, &rows, 0).unwrap().added, 3);
+        assert_eq!(import_rows(&db, acc, &rows, 0).unwrap().added, 0);
+        crate::ledger::tests::assert_sound(&db, "xlsx");
+    }
+
+    #[test]
+    fn other_zip_files_are_not_workbooks() {
+        let zip = craft_xlsx::testing::zip(&[("readme.txt", b"Data;Importo")]).unwrap();
+        assert!(!xlsx::is_xlsx(&zip));
+        assert!(xlsx::is_xlsx(&excel_2007()));
+    }
+
+    #[test]
+    fn damaged_excel_2007_workbooks_never_panic() {
+        let good = excel_2007();
+        for n in (0..good.len()).step_by(7) {
+            let _ = xlsx::rows(&good[..n]);
+            let mut bad = good.clone();
+            bad[n] ^= 0xFF;
+            if let Ok(rows) = xlsx::rows(&bad) {
+                let t = table(rows, b'\t', XLSX);
                 parse_rows(&t, &t.mapping, false);
             }
         }

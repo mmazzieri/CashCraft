@@ -58,7 +58,7 @@ pub enum Cmd {
         #[arg(long)]
         times: Option<i64>,
     },
-    /// Import a statement (CSV, .xls, OFX or the PDF of a credit card) into an account
+    /// Import a statement (CSV, .xls, .xlsx, OFX or the PDF of a credit card) into an account
     #[command(visible_alias = "importa")]
     Import {
         file: PathBuf,
@@ -84,7 +84,7 @@ pub enum Cmd {
         #[command(flatten)]
         cols: ColumnArgs,
     },
-    /// Analyze a statement (CSV, .xls, OFX or the PDF of a credit card) without importing it
+    /// Analyze a statement (CSV, .xls, .xlsx, OFX or the PDF of a credit card) without importing it
     #[command(visible_alias = "anteprima")]
     Preview {
         file: PathBuf,

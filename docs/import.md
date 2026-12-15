@@ -1,7 +1,9 @@
 # Importing statements
 
-CSV, Excel 97 (`.xls`), OFX, the PDF statements of credit cards ([cards.md](cards.md)) and the lists of an
-account's movements that the web sites of banks print to PDF. Files have at most 32 MB.
+CSV, Excel 97 (`.xls`), Excel 2007+ (`.xlsx`), OFX, the PDF statements of credit cards ([cards.md](cards.md)) and the
+lists of an account's movements that the web sites of banks print to PDF. Files have at most 32 MB. The kind of a file
+is found from its contents, not from its extension: BBVA, for one, saves `.xlsx` workbooks as `.excel`. Of a
+workbook the first worksheet with cells is read; a number in a date format is read as that day.
 
 ## CSV and Excel
 
