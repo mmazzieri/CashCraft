@@ -839,6 +839,8 @@ pub struct App {
     /// The balance by month of the account charted, read when its chart is shown and again when the account, the span,
     /// the day or the data change.
     pub balances: Option<(crate::investments::BalancesKey, crate::investments::Balances)>,
+    /// The projected month ends that go on from it, read with it.
+    pub balances_ahead: Option<(crate::investments::BalancesKey, crate::investments::Ahead)>,
     /// The chart below the register is open.
     pub balances_open: bool,
     /// How far back the charts of a balance go.
@@ -1060,6 +1062,7 @@ impl App {
             values: Default::default(),
             sales: Default::default(),
             balances: None,
+            balances_ahead: None,
             balances_open: true,
             balance_span: Default::default(),
             report_account: None,
@@ -1205,6 +1208,7 @@ impl App {
             form.preview = None;
         }
         self.balances = None;
+        self.balances_ahead = None;
     }
 
     pub fn reload_txs(&mut self) {
@@ -1900,12 +1904,14 @@ pub fn donut(ui: &mut Ui, items: &[(String, Cents)], size: f32) {
     p.text(c + Vec2::new(0.0, 9.0), Align2::CENTER_CENTER, fmt_eur(total), FontId::proportional(15.0), pal().text);
 }
 
-/// Linea dell'andamento del patrimonio.
-pub fn line_chart(ui: &mut Ui, data: &[(String, Cents)], height: f32) {
+/// The line of a balance month by month; the months in `ahead`, projected, go on from the last of `data` with a
+/// dashed line.
+pub fn line_chart(ui: &mut Ui, data: &[(String, Cents)], ahead: &[(String, Cents)], height: f32) {
     let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, height), Sense::hover());
     let p = ui.painter_at(rect);
-    let (Some(min), Some(max)) = (data.iter().map(|x| x.1).min(), data.iter().map(|x| x.1).max()) else { return };
+    let all: Vec<&(String, Cents)> = data.iter().chain(ahead).collect();
+    let (Some(min), Some(max)) = (all.iter().map(|x| x.1).min(), all.iter().map(|x| x.1).max()) else { return };
     let (min, max) = (min as f32, max as f32);
     let (min, max) = if (max - min).abs() < 1.0 { (min - 100.0, max + 100.0) } else { (min, max) };
     let pad = (max - min) * 0.12;
@@ -1923,8 +1929,8 @@ pub fn line_chart(ui: &mut Ui, data: &[(String, Cents)], height: f32) {
             pal().muted,
         );
     }
-    let n = data.len();
-    let pts: Vec<Pos2> = data
+    let n = all.len();
+    let pts: Vec<Pos2> = all
         .iter()
         .enumerate()
         .map(|(i, (_, v))| {
@@ -1932,38 +1938,62 @@ pub fn line_chart(ui: &mut Ui, data: &[(String, Cents)], height: f32) {
             Pos2::new(x, plot.bottom() - plot.height() * ((*v as f32 - min) / (max - min)))
         })
         .collect();
-    for (a, b) in pts.iter().zip(pts.iter().skip(1)) {
+    let past = data.len().min(pts.len());
+    let (solid, projected) = pts.split_at(past);
+    for (k, (a, b)) in pts.iter().zip(pts.iter().skip(1)).enumerate() {
+        // Lighter below the months ahead.
+        let fill = if k + 1 < past { 0.11 } else { 0.05 };
         let quad = vec![*a, *b, Pos2::new(b.x, plot.bottom()), Pos2::new(a.x, plot.bottom())];
-        p.add(egui::Shape::convex_polygon(quad, pal().accent.gamma_multiply(0.11), Stroke::NONE));
+        p.add(egui::Shape::convex_polygon(quad, pal().accent.gamma_multiply(fill), Stroke::NONE));
     }
-    p.line(pts.clone(), Stroke::new(2.5, pal().accent));
+    p.line(solid.to_vec(), Stroke::new(2.5, pal().accent));
+    if !projected.is_empty() {
+        let dashed: Vec<Pos2> = solid.last().into_iter().chain(projected).copied().collect();
+        p.extend(egui::Shape::dashed_line(&dashed, Stroke::new(2.0, pal().accent), 7.0, 5.0));
+    }
     // Over more than a year a month needs its year; the labels are thinned out so that they never overlap.
-    let years = data.first().zip(data.last()).is_some_and(|(a, b)| a.0.get(..4) != b.0.get(..4));
+    let years = all.first().zip(all.last()).is_some_and(|(a, b)| a.0.get(..4) != b.0.get(..4));
     let label = |m: &str| if years { month_year_label(m) } else { month_label(m) };
     let step = label_step(n, plot.width(), if years { 52.0 } else { 34.0 });
     let dots = n <= 1 || plot.width() / (n - 1) as f32 >= 8.0;
-    for (i, (pt, (m, _))) in pts.iter().zip(data).enumerate() {
-        if dots {
+    for (i, (pt, (m, _))) in pts.iter().zip(&all).enumerate() {
+        if dots && i < past {
             p.circle_filled(*pt, 3.0, pal().accent);
+        } else if dots {
+            // A month ahead is a hollow dot, so that the projection is told apart without its colour.
+            p.circle_filled(*pt, 3.0, pal().card);
+            p.circle_stroke(*pt, 3.0, Stroke::new(1.5, pal().accent));
         }
         if i % step == 0 {
-            p.text(
-                Pos2::new(pt.x, plot.bottom() + 11.0),
-                Align2::CENTER_CENTER,
-                label(m),
-                FontId::proportional(11.0),
-                pal().muted,
-            );
+            // The last label ends at the edge of the chart, so that a month with its year is not cut.
+            let (x, align) =
+                if i + 1 == n && n > 1 { (rect.right(), Align2::RIGHT_CENTER) } else { (pt.x, Align2::CENTER_CENTER) };
+            p.text(Pos2::new(x, plot.bottom() + 11.0), align, label(m), FontId::proportional(11.0), pal().muted);
         }
     }
     if let Some(h) = resp.hover_pos()
-        && let Some((pt, (m, v))) =
-            pts.iter().zip(data).min_by(|(a, _), (b, _)| (a.x - h.x).abs().total_cmp(&(b.x - h.x).abs()))
+        && let Some((i, (pt, (m, v)))) = pts
+            .iter()
+            .zip(&all)
+            .enumerate()
+            .min_by(|(_, (a, _)), (_, (b, _))| (a.x - h.x).abs().total_cmp(&(b.x - h.x).abs()))
     {
-        // Every point keeps its month where the axis has no label for it.
-        let text = if step > 1 { format!("{}: {}", label(m), fmt_eur(*v)) } else { fmt_eur(*v) };
+        // Every point keeps its month where the axis has no label for it, and a month ahead says it is projected.
+        let amount = fmt_eur(*v);
+        let text = match (i < past, step > 1) {
+            (true, true) => format!("{}: {amount}", label(m)),
+            (true, false) => amount,
+            (false, _) => trf("{month}: {amount}, projected", &[("month", &label(m)), ("amount", &amount)]),
+        };
         p.circle_stroke(*pt, 6.0, Stroke::new(2.0, pal().accent));
         p.text(*pt - Vec2::new(0.0, 12.0), Align2::CENTER_BOTTOM, text, FontId::proportional(12.0), pal().text);
+    }
+    if let Some((m, v)) = ahead.last() {
+        let name = trf(
+            "Balance over time; projected at the end of {month}: {amount}",
+            &[("month", &month_year_label(m)), ("amount", &fmt_eur(*v))],
+        );
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Image, true, &name));
     }
 }
 
