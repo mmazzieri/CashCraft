@@ -12,6 +12,9 @@ use egui::{self, RichText, Ui};
 /// The balance at the end of each month, or why it could not be read.
 pub type Balances = Result<Vec<(String, cashcraft_engine::db::Cents)>, String>;
 
+/// The projected balance at the end of each coming month, or why it could not be made.
+pub type Ahead = Result<Vec<(String, cashcraft_engine::db::Cents)>, String>;
+
 /// What a chart of balances was read for: the account, the day and how far back.
 pub type BalancesKey = (i64, chrono::NaiveDate, Span);
 
@@ -188,6 +191,11 @@ impl Span {
         }
     }
 
+    /// How many months ahead a chart of `shown` months goes: a quarter of them, from 3 to 12.
+    pub fn months_ahead(shown: usize) -> u32 {
+        u32::try_from(shown / 4).unwrap_or(u32::MAX).clamp(3, cashcraft_engine::forecast::MAX_MONTHS_AHEAD)
+    }
+
     /// The months shown; none for all of them.
     pub fn months(self) -> Option<u32> {
         match self {
@@ -215,16 +223,53 @@ impl App {
         });
     }
 
-    /// The balance of an account at the end of each month of the span chosen, read again when the account, the span,
-    /// the day or the data change; a read that fails is said, with a way to try again.
+    /// The balance of an account at the end of each month of the span chosen, then, dashed, the one projected for the
+    /// months ahead; read again when the account, the span, the day or the data change. A read that fails is said,
+    /// with a way to try again; a projection that fails leaves the past drawn.
     fn balance_lines(&mut self, ui: &mut Ui, account_id: i64, height: f32) {
         let key = (account_id, db::today(), self.balance_span);
         if self.balances.as_ref().is_none_or(|(k, _)| *k != key) {
             let read = self.db.balance_history(account_id, key.2.months(), key.1).map_err(|e| format!("{e:#}"));
+            let shown = read.as_ref().map_or(0, Vec::len);
+            let ahead = self
+                .db
+                .projected_month_ends(account_id, key.1, Span::months_ahead(shown))
+                .map_err(|e| format!("{e:#}"));
             self.balances = Some((key, read));
+            self.balances_ahead = Some((key, ahead));
         }
+        let ahead = match self.balances_ahead.as_ref().filter(|(k, _)| *k == key).map(|(_, a)| a) {
+            Some(Ok(a)) => Ok(a.clone()),
+            Some(Err(e)) => Err(e.clone()),
+            None => Ok(Vec::new()),
+        };
         match self.balances.as_ref().map(|(_, r)| r) {
-            Some(Ok(data)) => line_chart(ui, data, height),
+            Some(Ok(data)) => {
+                line_chart(ui, data, ahead.as_deref().unwrap_or_default(), height);
+                match &ahead {
+                    Ok(a) if !a.is_empty() => {
+                        ui.label(
+                            RichText::new(tr(
+                                "Dashed: the projected balance, from the transactions with a later date and the scheduled ones.",
+                            ))
+                            .size(12.0)
+                            .color(pal().muted),
+                        );
+                    }
+                    Ok(_) => {}
+                    Err(e) => {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(trf("The projection could not be made: {error}", &[("error", e)]))
+                                    .color(pal().red),
+                            );
+                            if ui.link(tr("Try again")).clicked() {
+                                self.balances = None;
+                            }
+                        });
+                    }
+                }
+            }
             Some(Err(e)) => {
                 ui.label(RichText::new(trf("The balances cannot be read: {error}", &[("error", e)])).color(pal().red));
                 if ui.link(tr("Try again")).clicked() {

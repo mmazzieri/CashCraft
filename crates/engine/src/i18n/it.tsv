@@ -1459,3 +1459,6 @@ rule {id} is skipped: {problem}	la regola {id} è saltata: {problem}
 Tags that were removed by hand are put back too.	Anche le etichette tolte a mano vengono rimesse.
 {n} of them has a category chosen by hand, which changes only with the box below ticked.	{n} di questi ha la categoria scelta a mano, che cambia solo con la casella qui sotto spuntata.
 {n} of them have a category chosen by hand, which changes only with the box below ticked.	{n} di questi hanno la categoria scelta a mano, che cambia solo con la casella qui sotto spuntata.
+{month}: {amount}, projected	{month}: {amount}, previsto
+Balance over time; projected at the end of {month}: {amount}	Saldo nel tempo; previsto a fine {month}: {amount}
+Dashed: the projected balance, from the transactions with a later date and the scheduled ones.	Tratteggiato: il saldo previsto, dai movimenti con data successiva e da quelli pianificati.
