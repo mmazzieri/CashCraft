@@ -730,7 +730,7 @@ Dates	Date
 Decimals	Decimali
 Forget them	Dimenticale
 It may be there already (--skip-rows or --add-rows): {line}	Potrebbe esserci già (--skip-rows o --add-rows): {line}
-It works with CSV, Excel 97 and OFX files exported from online banking, with the list of an account's movements printed to PDF and with the PDF statement of a credit card. Transactions already imported are skipped.	Funziona con i file CSV, Excel 97 e OFX esportati dalla banca online, con la lista movimenti di un conto stampata in PDF e con l'estratto conto in PDF di una carta di credito. I movimenti già importati vengono saltati.
+It works with CSV, Excel (.xls and .xlsx) and OFX files exported from online banking, with the list of an account's movements printed to PDF and with the PDF statement of a credit card. Transactions already imported are skipped.	Funziona con i file CSV, Excel (.xls e .xlsx) e OFX esportati dalla banca online, con la lista movimenti di un conto stampata in PDF e con l'estratto conto in PDF di una carta di credito. I movimenti già importati vengono saltati.
 The file has several statements: choose one	Il file contiene più estratti conto: scegline uno
 The file has several statements: choose one with --statement	Il file contiene più estratti conto: scegline uno con --statement
 a statement is inside another one	un estratto conto è dentro un altro
@@ -1459,6 +1459,7 @@ rule {id} is skipped: {problem}	la regola {id} è saltata: {problem}
 Tags that were removed by hand are put back too.	Anche le etichette tolte a mano vengono rimesse.
 {n} of them has a category chosen by hand, which changes only with the box below ticked.	{n} di questi ha la categoria scelta a mano, che cambia solo con la casella qui sotto spuntata.
 {n} of them have a category chosen by hand, which changes only with the box below ticked.	{n} di questi hanno la categoria scelta a mano, che cambia solo con la casella qui sotto spuntata.
+the sheet has too many cells	il foglio ha troppe celle
 {month}: {amount}, projected	{month}: {amount}, previsto
 Balance over time; projected at the end of {month}: {amount}	Saldo nel tempo; previsto a fine {month}: {amount}
 Dashed: the projected balance, from the transactions with a later date and the scheduled ones.	Tratteggiato: il saldo previsto, dai movimenti con data successiva e da quelli pianificati.

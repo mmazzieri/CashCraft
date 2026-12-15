@@ -64,7 +64,7 @@
   difference in sight; its lines matched with the transactions, exactly first, then by amount and date, always
   confirmed by you. Reconciled transactions ask before their amount, date or account change. See
   [docs/reconcile.md](docs/reconcile.md).
-- **Italian bank CSV and Excel 97 (`.xls`) import**, BPER's included: detects the encoding (UTF-8 or Windows-1252), the separator, the
+- **Italian bank CSV and Excel (`.xls`, `.xlsx`) import**, BPER's included: detects the encoding (UTF-8 or Windows-1252), the separator, the
   heading lines to skip and the columns by name (*Data contabile*, *Data valuta*, *Descrizione*,
   *Causale*, *Importo*, *Accrediti/Addebiti*, *Entrate/Uscite*, *Dare/Avere*…); reads Italian
   amounts (`1.234,56`) and dates (`dd/mm/yyyy`); pulls the merchant out of card payment
