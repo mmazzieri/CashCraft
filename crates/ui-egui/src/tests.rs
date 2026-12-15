@@ -1707,3 +1707,54 @@ fn the_sidebar_list_ends_above_the_settings() {
         let _ = std::fs::remove_dir_all(dir);
     });
 }
+
+/// Below a register the chart goes on, dashed, with the months ahead when something is scheduled, as many as a quarter
+/// of the months shown and at least three; an account with nothing ahead has none, and a projection that fails leaves
+/// the past drawn (#84).
+#[test]
+fn the_balance_chart_goes_on_with_the_months_ahead() {
+    with_lang(Lang::En, || {
+        let db = Db::open_in_memory().unwrap();
+        let bank = db.add_account("Bank", AccountKind::Bank, "EUR", 100_000, "").unwrap();
+        let quiet = db.add_account("Quiet", AccountKind::Cash, "EUR", 2_000, "").unwrap();
+        db.add_scheduled(&cashcraft_engine::db::NewScheduled {
+            account_id: bank,
+            to_account_id: None,
+            amount: -10_000,
+            payee: "Rent".into(),
+            memo: String::new(),
+            category_id: None,
+            next_date: cashcraft_engine::db::today(),
+            every: 1,
+            unit: "month".into(),
+            until: None,
+            by_times: false,
+        })
+        .unwrap();
+        let mut app = App::new(db, None);
+        let ctx = egui::Context::default();
+        let draw = |app: &mut App, id| {
+            ctx.run_ui(Default::default(), |ui| app.register(ui, Some(id))).textures_delta.clear();
+        };
+        draw(&mut app, bank);
+        let Some((_, Ok(past))) = &app.balances else { panic!("not read") };
+        let Some((_, Ok(ahead))) = &app.balances_ahead else { panic!("no projection") };
+        assert_eq!(ahead.len(), 3);
+        // The rent goes on: lower each month than the month before, starting below where the past ends.
+        assert!(past.last().unwrap().0 < ahead[0].0);
+        assert!(ahead.windows(2).all(|w| w[0].1 > w[1].1));
+        // Five years shown: a year ahead.
+        app.balance_span = Span::FiveYears;
+        draw(&mut app, bank);
+        assert!(matches!(&app.balances_ahead, Some((_, Ok(a))) if a.len() == 12));
+        draw(&mut app, quiet);
+        assert!(matches!(&app.balances_ahead, Some((_, Ok(a))) if a.is_empty()));
+        // The scheduled table gone, the projection fails and the balances are still drawn.
+        app.db.conn.execute_batch("ALTER TABLE scheduled_items RENAME TO gone").unwrap();
+        app.reload();
+        draw(&mut app, bank);
+        assert!(matches!(app.balances, Some((_, Ok(_)))));
+        assert!(matches!(app.balances_ahead, Some((_, Err(_)))));
+        app.db.conn.execute_batch("ALTER TABLE gone RENAME TO scheduled_items").unwrap();
+    });
+}
