@@ -364,6 +364,10 @@ impl App {
                 }
             });
             if r.difference != 0 && p.unmatched_lines == 0 {
+                // A category deleted meanwhile is none.
+                if st.difference_category.is_some_and(|c| !self.categories.iter().any(|k| k.id == c)) {
+                    st.difference_category = None;
+                }
                 ui.add_space(4.0);
                 ui.horizontal_wrapped(|ui| {
                     ui.label(tr("Not written down anywhere, such as cash spent:"));

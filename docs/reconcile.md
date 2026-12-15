@@ -71,7 +71,8 @@ counted on a day, such as the cash of a wallet: it starts a reconciliation with 
 transaction of the account up to that day, cleared or not (the count confirms them all), records the difference
 if there is one, and finishes. It is refused while the account is being reconciled and before the day of its last
 reconciliation; when it is refused nothing is written. When the books already agree nothing is added, and the
-count is still a reconciliation.
+count is still a reconciliation. Neither is offered for an investment account: its balance follows its
+valuations, which would take the difference back; a valuation is recorded instead.
 
 ## Finishing and the lock
 

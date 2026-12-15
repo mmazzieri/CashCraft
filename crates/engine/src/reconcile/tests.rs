@@ -889,7 +889,21 @@ fn the_operations_adjust_a_balance_with_a_category() {
     .unwrap();
     assert_eq!(v["transaction"]["payee"], "Count");
     assert_eq!(v["transaction"]["category"], "Health");
+    assert_eq!(v["transaction"]["amount"], "-7.50");
     assert_eq!(v["reconciliation"]["difference"], "0.00");
     assert!(ops::call(&db, "adjust_balance", &json!({"account": "Wallet", "balance": "1e30"}), None).is_err());
     assert_sound(&db, "ops");
+}
+
+#[test]
+fn the_value_of_an_investment_is_not_adjusted_by_a_count() {
+    let db = Db::open_in_memory().unwrap();
+    let fund = db.add_account("Fund", AccountKind::Investment, "EUR", 100_000, "").unwrap();
+    db.record_valuation(fund, day("2026-03-31"), 103_500).unwrap();
+    let before = dump(&db.conn);
+    assert!(db.adjust_balance(fund, day("2026-03-31"), 102_500, &Difference::default()).is_err());
+    assert_eq!(dump(&db.conn), before);
+    let r = start(&db, fund, "2026-03-31", 102_500, &[]);
+    assert!(db.record_difference(r, &Difference::default()).is_err());
+    assert_sound(&db, "investment");
 }

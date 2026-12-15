@@ -1218,6 +1218,7 @@ impl Db {
     pub fn record_difference(&self, id: i64, d: &Difference) -> Result<i64> {
         self.atomically(|| {
             let row = self.open_row(id)?;
+            self.not_valued(row.account)?;
             let r = self.describe(&row)?;
             if r.difference == 0 {
                 bail!(tr("the books have the balance of the statement already: there is no difference to record"));
@@ -1242,12 +1243,22 @@ impl Db {
         })
     }
 
+    /// The balance of an investment account follows its valuations, which are worked out again after each change:
+    /// a difference recorded there would be taken back by them.
+    fn not_valued(&self, account: i64) -> Result<()> {
+        if self.accounts(true)?.iter().any(|a| a.id == account && a.kind == AccountKind::Investment) {
+            bail!(tr("the balance of an investment account follows its valuations: record a valuation instead"));
+        }
+        Ok(())
+    }
+
     /// Brings an account to a balance counted on a day, such as the cash of a wallet, in one change: a
     /// reconciliation with that balance takes every transaction of the account up to the day (cleared or not:
     /// the count confirms them), the difference is recorded as one transaction, and the reconciliation is
     /// finished. Refused while the account is being reconciled, or before the day of its last reconciliation.
     pub fn adjust_balance(&self, account: i64, date: NaiveDate, balance: Cents, d: &Difference) -> Result<Adjusted> {
         self.atomically(|| {
+            self.not_valued(account)?;
             let started =
                 self.start_reconciliation(&Start { account, date, balance, source: Source::Typed, rows: &[] })?;
             let row = self.open_row(started.id)?;

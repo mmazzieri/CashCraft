@@ -1429,6 +1429,14 @@ fn start_reconciliation(db: &Db, a: &Value, roots: Option<&Roots>) -> Result<Val
     Ok(v)
 }
 
+/// A transaction with its amount as exact decimal text, as the other amounts of a reconciliation.
+fn exact_transaction(db: &Db, id: i64) -> Result<Value> {
+    let t = db.transaction(id)?;
+    let mut v = serde_json::to_value(&t)?;
+    put(&mut v, "amount", json!(fmt_machine(t.amount)));
+    Ok(v)
+}
+
 /// The category, payee and notes of the transaction of a difference.
 fn difference_arg(db: &Db, a: &Value) -> Result<crate::reconcile::Difference> {
     let category_id = match opt_str(a, "category") {
@@ -1982,7 +1990,7 @@ fn call_op(db: &Db, name: &str, a: &Value, roots: Option<&Roots>) -> Result<Valu
             let id = req_i64(a, "id")?;
             let posting = db.record_difference(id, &difference_arg(db, a)?)?;
             let mut v = reconciliation_json(db, id, a, Some(tr("difference recorded").into()))?;
-            put(&mut v, "transaction", serde_json::to_value(db.transaction(posting)?)?);
+            put(&mut v, "transaction", exact_transaction(db, posting)?);
             v
         }
         "adjust_balance" => {
@@ -1994,7 +2002,7 @@ fn call_op(db: &Db, name: &str, a: &Value, roots: Option<&Roots>) -> Result<Valu
                 None => tr("the books had that balance already: the account was reconciled"),
             };
             let transaction = match done.transaction {
-                Some(t) => serde_json::to_value(db.transaction(t)?)?,
+                Some(t) => exact_transaction(db, t)?,
                 None => Value::Null,
             };
             json!({"reconciliation": reconciliation_value(&done.reconciliation)?, "transaction": transaction,
