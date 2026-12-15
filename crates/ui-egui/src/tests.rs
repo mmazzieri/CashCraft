@@ -1324,6 +1324,9 @@ fn the_account_form_keeps_the_minimum_and_the_projection_warns_about_it() {
         old_currency: "EUR".into(),
         archived: false,
         minimum: minimum.into(),
+        paid_from: None,
+        closing_day: 0,
+        debit_day: 15,
         error: String::new(),
     };
     assert!(app.save_account(&form("not money")).is_err());
@@ -1706,6 +1709,49 @@ fn the_sidebar_list_ends_above_the_settings() {
         }
         let _ = std::fs::remove_dir_all(dir);
     });
+}
+
+/// The form of a credit card says which account pays it, and that account's projection counts the debit (#85).
+#[test]
+fn the_card_form_names_the_account_that_pays_it() {
+    let db = Db::open_in_memory().unwrap();
+    let bank = db.add_account("Bank", AccountKind::Bank, "EUR", 100_000, "").unwrap();
+    let card = db.add_account("Card", AccountKind::CreditCard, "EUR", 0, "").unwrap();
+    let tx = NewTx { account_id: card, amount: -4_000, payee: "Shop".into(), ..Default::default() };
+    db.add_transaction(&tx).unwrap().unwrap();
+    let mut app = App::new(db, None);
+    let form = |kind, paid_from| crate::gui::AccountForm {
+        id: Some(card),
+        name: "Card".into(),
+        kind,
+        opening: "0".into(),
+        iban: String::new(),
+        currency: "EUR".into(),
+        old_currency: "EUR".into(),
+        archived: false,
+        minimum: String::new(),
+        paid_from,
+        closing_day: 0,
+        debit_day: 15,
+        error: String::new(),
+    };
+    // The form draws its rows for a card, with and without a paying account.
+    let ctx = egui::Context::default();
+    for paid_from in [None, Some(bank)] {
+        app.dialog = Some(Dialog::Account(form(AccountKind::CreditCard, paid_from)));
+        for _ in 0..2 {
+            ctx.run_ui(Default::default(), |ui| app.dialogs(&ui.ctx().clone())).textures_delta.clear();
+        }
+        assert!(app.dialog.is_some());
+    }
+    app.save_account(&form(AccountKind::CreditCard, Some(bank))).unwrap();
+    assert_eq!(app.db.card_payment(card).map(|p| p.account_id), Some(bank));
+    app.reload();
+    let f = app.ensure_forecasts().unwrap().into_iter().find(|f| f.account_id == bank).unwrap();
+    assert!(f.items.iter().any(|i| i.card_id == Some(card) && i.amount == -4_000));
+    // An account that is no longer a card is paid by nobody.
+    app.save_account(&form(AccountKind::Bank, Some(bank))).unwrap();
+    assert_eq!(app.db.card_payment(card), None);
 }
 
 /// Below a register the chart goes on, dashed, with the months ahead when something is scheduled, as many as a quarter

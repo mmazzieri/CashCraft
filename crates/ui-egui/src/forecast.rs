@@ -175,7 +175,7 @@ impl App {
 
 fn projection_note() -> String {
     trf(
-        "Next {n} days: today's balance, the transactions already in the books with a later date and the scheduled ones. Nothing else is foreseen.",
+        "Next {n} days: today's balance, the transactions already in the books with a later date, the scheduled ones and the debits of the credit cards an account pays. Nothing else is foreseen.",
         &[("n", &DEFAULT_DAYS)],
     )
 }

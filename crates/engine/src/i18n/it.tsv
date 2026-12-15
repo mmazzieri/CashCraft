@@ -1221,7 +1221,7 @@ Balance today	Saldo di oggi
 Balance after	Saldo dopo
 Day by day	Giorno per giorno
 Minimum balance €	Saldo minimo €
-Next {n} days: today's balance, the transactions already in the books with a later date and the scheduled ones. Nothing else is foreseen.	Prossimi {n} giorni: il saldo di oggi, i movimenti già registrati con data successiva e quelli pianificati. Nient'altro è previsto.
+Next {n} days: today's balance, the transactions already in the books with a later date, the scheduled ones and the debits of the credit cards an account pays. Nothing else is foreseen.	Prossimi {n} giorni: il saldo di oggi, i movimenti già registrati con data successiva, quelli pianificati e gli addebiti delle carte di credito che il conto paga. Nient'altro è previsto.
 No account goes below its minimum.	Nessun conto scende sotto il suo minimo.
 Nothing is due on this account in the coming days.	Nei prossimi giorni non c'è niente in scadenza su questo conto.
 Projected balance	Saldo previsto
@@ -1470,6 +1470,26 @@ Record the difference ({amount})	Registra la differenza ({amount})
 Adds one transaction of the difference on the statement's day, in this category, ticked: then the reconciliation can be finished.	Aggiunge un movimento pari alla differenza nel giorno dell'estratto, in questa categoria, spuntato: poi la riconciliazione si può chiudere.
 Difference recorded	Differenza registrata
 the balance of an investment account follows its valuations: record a valuation instead	il saldo di un conto di investimento segue le sue valutazioni: registrare invece una valutazione
+Debit of the card {card}	Addebito della carta {card}
+Paid from {account}	Pagata da {account}
+only a credit card is paid from another account	solo una carta di credito si paga da un altro conto
+the paying account does not exist	il conto di addebito non esiste
+a card is paid from an account that holds money	una carta si paga da un conto che contiene denaro
+the card and the account that pays it have different currencies	la carta e il conto che la paga hanno valute diverse
+the closing day goes from 1 to 31, or the end of the month	il giorno di chiusura va da 1 a 31, oppure è la fine del mese
+the debit day goes from 1 to 31	il giorno di addebito va da 1 a 31
+{key} is not a day	{key} non è un giorno
+{card} is paid from {account}	{card} è addebitata su {account}
+no account pays {card}	nessun conto paga {card}
+Paid from	Conto di addebito
+No account	Nessun conto
+The account the card's debit is taken from: its projected balance counts each debit, on the day it is due.	Il conto su cui si addebita la carta: il suo saldo previsto conta ogni addebito, nel giorno in cui è dovuto.
+Statement closes	Chiusura estratto
+on the last day of the month	l'ultimo giorno del mese
+on day {day}	il giorno {day}
+Debited	Addebito
+on day {day} after the closing	il giorno {day} dopo la chiusura
+A Saturday or a Sunday moves to the Monday.	Un sabato o una domenica slitta al lunedì.
 the sheet has too many cells	il foglio ha troppe celle
 {month}: {amount}, projected	{month}: {amount}, previsto
 Balance over time; projected at the end of {month}: {amount}	Saldo nel tempo; previsto a fine {month}: {amount}
