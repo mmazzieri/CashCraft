@@ -905,5 +905,10 @@ fn the_value_of_an_investment_is_not_adjusted_by_a_count() {
     assert_eq!(dump(&db.conn), before);
     let r = start(&db, fund, "2026-03-31", 102_500, &[]);
     assert!(db.record_difference(r, &Difference::default()).is_err());
+    db.undo_reconciliation(r).unwrap();
+    // A kind changed after the valuations keeps them, and so the refusal.
+    db.update_account(fund, "Fund", AccountKind::Bank, 100_000, "", false).unwrap();
+    assert!(db.follows_valuations(fund).unwrap());
+    assert!(db.adjust_balance(fund, day("2026-03-31"), 102_500, &Difference::default()).is_err());
     assert_sound(&db, "investment");
 }

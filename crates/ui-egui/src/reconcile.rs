@@ -38,6 +38,8 @@ pub struct ReconcileState {
     pub focus: bool,
     /// The category of the transaction that records the difference.
     pub difference_category: Option<i64>,
+    /// The balance of the account follows its valuations: no difference can be recorded.
+    pub valued: bool,
 }
 
 /// A change that would touch reconciled transactions, asked again once the user says yes.
@@ -104,6 +106,7 @@ impl App {
             let open = or_report(self.db.open_reconciliation(account), &mut toast);
             r.preview = open.and_then(|id| or_report(self.db.preview_reconciliation(id).map(Some), &mut toast));
             r.history = or_report(self.db.reconciliations(Some(account)), &mut toast);
+            r.valued = or_report(self.db.follows_valuations(account), &mut toast);
             r.cursor = r.cursor.min(r.rows().saturating_sub(1));
             if r.date.is_empty() {
                 r.date = fmt_date(cashcraft_engine::db::today());
@@ -363,7 +366,7 @@ impl App {
                     discard = true;
                 }
             });
-            if r.difference != 0 && p.unmatched_lines == 0 {
+            if r.difference != 0 && p.unmatched_lines == 0 && !st.valued {
                 // A category deleted meanwhile is none.
                 if st.difference_category.is_some_and(|c| !self.categories.iter().any(|k| k.id == c)) {
                     st.difference_category = None;

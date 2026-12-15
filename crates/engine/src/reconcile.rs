@@ -1243,13 +1243,23 @@ impl Db {
         })
     }
 
-    /// The balance of an investment account follows its valuations, which are worked out again after each change:
-    /// a difference recorded there would be taken back by them.
+    /// The balance of an account with valuations follows them, and they are worked out again after each change: a
+    /// difference recorded there would be taken back by them.
     fn not_valued(&self, account: i64) -> Result<()> {
-        if self.accounts(true)?.iter().any(|a| a.id == account && a.kind == AccountKind::Investment) {
+        if self.follows_valuations(account)? {
             bail!(tr("the balance of an investment account follows its valuations: record a valuation instead"));
         }
         Ok(())
+    }
+
+    /// An investment account, or one that has valuations still (its kind changed after them): a difference recorded
+    /// there would not stay.
+    pub fn follows_valuations(&self, account: i64) -> Result<bool> {
+        let investment = self.accounts(true)?.iter().any(|a| a.id == account && a.kind == AccountKind::Investment);
+        let valued: bool =
+            self.conn
+                .query_row("SELECT EXISTS(SELECT 1 FROM valuations WHERE account_id=?1)", [account], |r| r.get(0))?;
+        Ok(investment || valued)
     }
 
     /// Brings an account to a balance counted on a day, such as the cash of a wallet, in one change: a
