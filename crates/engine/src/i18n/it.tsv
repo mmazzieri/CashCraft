@@ -1479,3 +1479,6 @@ on day {day}	il giorno {day}
 Debited	Addebito
 on day {day} after the closing	il giorno {day} dopo la chiusura
 A Saturday or a Sunday moves to the Monday.	Un sabato o una domenica slitta al lunedì.
+{month}: {amount}, projected	{month}: {amount}, previsto
+Balance over time; projected at the end of {month}: {amount}	Saldo nel tempo; previsto a fine {month}: {amount}
+Dashed: the projected balance, from the transactions with a later date and the scheduled ones.	Tratteggiato: il saldo previsto, dai movimenti con data successiva e da quelli pianificati.

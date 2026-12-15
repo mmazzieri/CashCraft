@@ -259,3 +259,48 @@ fn the_projection_stops_at_the_last_date_of_a_repetition() {
     let total: Cents = f.items.iter().map(|i| i.amount).sum();
     assert_eq!(total, -20_000);
 }
+
+/// The chart of an account goes on with the balance at the end of each coming month: the months after today's, each at
+/// its last day, so that a rent due on the 31st counts in its own month; nothing when nothing is ahead (#84).
+#[test]
+fn the_months_ahead_end_on_their_projected_balance() {
+    let db = Db::open_in_memory().unwrap();
+    let bank = db.add_account("Bank", AccountKind::Bank, "EUR", 100_000, "").unwrap();
+    let quiet = db.add_account("Quiet", AccountKind::Bank, "EUR", 5_000, "").unwrap();
+    every_month(&db, bank, None, -10_000, "Rent", "2026-01-31");
+    tx(&db, bank, "2026-02-10", 3_000, "Refund");
+    let ahead = db.projected_month_ends(bank, day("2026-01-15"), 3).unwrap();
+    let months: Vec<&str> = ahead.iter().map(|(m, _)| m.as_str()).collect();
+    assert_eq!(months, ["2026-02", "2026-03", "2026-04"]);
+    // January's rent is before the first month shown; each month after takes one rent less, February the refund too.
+    let f = db.forecast(bank, day("2026-01-15"), 120).unwrap();
+    let at = |d: &str| f.daily().into_iter().find(|(x, _)| *x == day(d)).unwrap().1;
+    assert_eq!(ahead[0].1, at("2026-02-28"));
+    assert_eq!(ahead[2].1, at("2026-04-30"));
+    assert!(ahead[0].1 > ahead[1].1 && ahead[1].1 > ahead[2].1);
+    // Nothing ahead: no line that would only repeat today's balance.
+    assert!(db.projected_month_ends(quiet, day("2026-01-15"), 3).unwrap().is_empty());
+    // Asked for more months than it draws, it draws the most it can; asked for none, one.
+    assert_eq!(db.projected_month_ends(bank, day("2026-01-15"), 500).unwrap().len(), MAX_MONTHS_AHEAD as usize);
+    assert_eq!(db.projected_month_ends(bank, day("2026-01-15"), 0).unwrap().len(), 1);
+    assert!(db.projected_month_ends(9_999, day("2026-01-15"), 3).is_err());
+    assert_sound(&db, "months ahead");
+}
+
+/// MCP: `account_history` gives the months ahead only when asked, as many as asked up to the most it draws.
+#[test]
+fn account_history_projects_the_months_asked_for() {
+    let db = Db::open_in_memory().unwrap();
+    let bank = db.add_account("Bank", AccountKind::Bank, "EUR", 100_000, "").unwrap();
+    let today = crate::db::today();
+    every_month(&db, bank, None, -10_000, "Rent", &today.format("%Y-%m-%d").to_string());
+    let call = |a| crate::ops::call_in_cents(&db, "account_history", &a).unwrap();
+    let none = call(serde_json::json!({"account": "Bank"}));
+    assert_eq!(none["projected"].as_array().map(Vec::len), Some(0));
+    let three = call(serde_json::json!({"account": "Bank", "months_ahead": 3}));
+    let months = three["projected"].as_array().unwrap();
+    assert_eq!(months.len(), 3);
+    assert!(months.first().unwrap()["balance"].as_i64() > months.last().unwrap()["balance"].as_i64());
+    let most = call(serde_json::json!({"account": "Bank", "months_ahead": 1_000}));
+    assert_eq!(most["projected"].as_array().map(Vec::len), Some(MAX_MONTHS_AHEAD as usize));
+}

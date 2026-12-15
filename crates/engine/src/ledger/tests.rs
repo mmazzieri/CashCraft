@@ -793,7 +793,7 @@ fn balanced_huge_entries_are_refused_before_any_sum_overflows() {
     }
     assert!(n >= 10);
     assert_sound(&db, "huge");
-    let all = json!({"account": "Bank", "month": "2026-03", "from": "2026-01-01", "to": "2026-12-31", "id": 1});
+    let all = json!({"account": "Bank", "month": "2026-03", "from": "2026-01-01", "to": "2026-12-31", "id": 1, "months_ahead": 99_999});
     for tool in [
         "list_accounts",
         "list_transactions",

@@ -615,9 +615,9 @@ fn definitions() -> Vec<ToolDef> {
         },
         ToolDef {
             name: "account_history",
-            description: "Current balance of one account and its balance at the end of each month; an investment account at its value.",
+            description: "Current balance of one account and its balance at the end of each month; an investment account at its value. With months_ahead, also the projected balance at the end of each coming month (from the transactions with a later date and the scheduled ones; none when nothing is ahead).",
             schema: obj(
-                json!({"account": k(ACCOUNT), "months": n("How many months of history (default 12; 0: every month since the first transaction).")}),
+                json!({"account": k(ACCOUNT), "months": n("How many months of history (default 12; 0: every month since the first transaction)."), "months_ahead": n("How many coming months to project (default 0, at most 12).")}),
                 &["account"],
             ),
         },
@@ -2031,7 +2031,17 @@ fn call_op(db: &Db, name: &str, a: &Value, roots: Option<&Roots>) -> Result<Valu
                 .into_iter()
                 .map(|(m, v)| json!({"month": m, "balance": v}))
                 .collect();
-            json!({"account": acc.name, "balance": acc.balance, "history": hist})
+            let ahead = opt_i64(a, "months_ahead").unwrap_or(0);
+            let projected: Vec<Value> = if ahead > 0 {
+                let months = ahead.min(i64::from(crate::forecast::MAX_MONTHS_AHEAD)) as u32;
+                db.projected_month_ends(acc.id, db::today(), months)?
+                    .into_iter()
+                    .map(|(m, v)| json!({"month": m, "balance": v}))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            json!({"account": acc.name, "balance": acc.balance, "history": hist, "projected": projected})
         }
         "set_budget" => {
             let c = db.find_category(&req_str(a, "category")?)?;

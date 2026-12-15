@@ -1037,7 +1037,7 @@ impl App {
                 ui.set_width(ui.available_width());
                 section_title(ui, tr("Net worth over time (12 months)"));
                 ui.add_space(6.0);
-                line_chart(ui, &r.net_worth, 200.0);
+                line_chart(ui, &r.net_worth, &[], 200.0);
             });
             ui.add_space(gap);
             self.report_balance(ui);
