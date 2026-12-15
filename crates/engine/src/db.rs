@@ -772,6 +772,12 @@ impl Db {
             self.conn.execute("DELETE FROM accounts WHERE id=?1", [id])?;
             // Its settings kept beside the tables (`forecast`).
             self.conn.execute("DELETE FROM meta WHERE key=?1", [format!("minimum_balance:{id}")])?;
+            // How it was paid, if a card, and the cards it paid (`card_debits`).
+            self.conn.execute("DELETE FROM meta WHERE key=?1", [format!("card_payment:{id}")])?;
+            self.conn.execute(
+                "DELETE FROM meta WHERE key GLOB 'card_payment:*' AND (value=?1 OR value GLOB ?1 || ';*')",
+                [id.to_string()],
+            )?;
             Ok(())
         })
     }
@@ -1720,7 +1726,8 @@ impl Db {
                  DELETE FROM entries WHERE id NOT IN (SELECT entry_id FROM sale_documents WHERE entry_id IS NOT NULL);
                  DELETE FROM ledger_accounts WHERE money_account_id IS NOT NULL;
                  DELETE FROM accounts; DELETE FROM category_budgets; DELETE FROM envelope_changes; DELETE FROM envelopes;
-                 DELETE FROM meta WHERE key GLOB 'minimum_balance:*';",
+                 DELETE FROM meta WHERE key GLOB 'minimum_balance:*';
+                 DELETE FROM meta WHERE key GLOB 'card_payment:*';",
             )?;
             self.set_meta("demo", "0")
         })

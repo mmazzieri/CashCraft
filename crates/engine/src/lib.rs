@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod bank_pdf;
+pub mod card_debits;
 mod card_pdf;
 pub mod cards;
 pub mod db;
