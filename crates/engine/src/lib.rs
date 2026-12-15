@@ -32,6 +32,7 @@ pub mod testing;
 pub mod transfers;
 pub mod valuations;
 mod xls;
+mod xlsx;
 
 /// The public keys of CashCraft's release signature, in base64 (32 bytes each): the one the release workflow signs
 /// `SHA256SUMS.txt` with, and a spare kept offline. A copy that updates itself takes nothing that neither signed;

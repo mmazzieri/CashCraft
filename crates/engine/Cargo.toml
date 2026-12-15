@@ -19,7 +19,9 @@ test-support = ["dep:flate2"]
 anyhow.workspace = true
 chrono.workspace = true
 craft-xls.workspace = true
+craft-opc.workspace = true
 craft-xml.workspace = true
+craft-xlsx.workspace = true
 craft-zip.workspace = true
 csv.workspace = true
 encoding_rs.workspace = true
@@ -36,5 +38,6 @@ sys-locale.workspace = true
 
 [dev-dependencies]
 craft-xls = { workspace = true, features = ["test-support"] }
+craft-xlsx = { workspace = true, features = ["test-support"] }
 epaint_default_fonts = "0.37"
 flate2.workspace = true

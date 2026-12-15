@@ -842,7 +842,7 @@ impl App {
         ui.heading(tr("Import a statement"));
         ui.label(
             RichText::new(tr(
-                "It works with CSV, Excel 97 and OFX files exported from online banking, with the list of an account's \
+                "It works with CSV, Excel (.xls and .xlsx) and OFX files exported from online banking, with the list of an account's \
                  movements printed to PDF and with the PDF statement of a credit card. Transactions already imported \
                  are skipped.",
             ))
@@ -854,7 +854,10 @@ impl App {
                 && let Some(p) = rfd::FileDialog::new()
                     .add_filter(
                         "CSV, Excel, OFX, PDF",
-                        &["csv", "CSV", "txt", "xls", "XLS", "ofx", "OFX", "pdf", "PDF"],
+                        &[
+                            "csv", "CSV", "txt", "xls", "XLS", "xlsx", "XLSX", "excel", "EXCEL", "ofx", "OFX", "pdf",
+                            "PDF",
+                        ],
                     )
                     .pick_file()
             {

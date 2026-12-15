@@ -60,7 +60,7 @@ root, with `dry_run` to see first what it would write. `list_documents` and `get
 
 ## Statements
 
-`preview_csv` and `import_csv` read CSV, Excel 97, OFX and PDF ([import.md](import.md)). `problems` lists the
+`preview_csv` and `import_csv` read CSV, Excel (`.xls` and `.xlsx`), OFX and PDF ([import.md](import.md)). `problems` lists the
 lines that could not be read, `notices` what may not be expected, such as a remembered sign. Columns,
 `decimal_separator`, `date_format` and `invert` are remembered by an import for that account and for files with the
 same headings (`saved_columns` in `format`); what is given wins; `use_saved: false` neither uses nor

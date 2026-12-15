@@ -52,7 +52,7 @@ fn text(book: &Workbook, value: &Value, format: Option<u16>) -> String {
 }
 
 /// The number as Italian statements write it, rounded to the cent that the cell shows.
-fn number(n: f64) -> String {
+pub(crate) fn number(n: f64) -> String {
     if !n.is_finite() {
         return String::new();
     }
@@ -61,10 +61,14 @@ fn number(n: f64) -> String {
 
 /// Whether the cell's number format shows a day: it has a `d` and a `y` outside quoted text.
 fn is_date(book: &Workbook, format: Option<u16>) -> bool {
-    let Some(f) = format.and_then(|i| book.formats.get(usize::from(i))) else { return false };
+    format.and_then(|i| book.formats.get(usize::from(i))).is_some_and(|f| shows_day(&f.number_format))
+}
+
+/// Whether a number format code shows a day: it has a `d` and a `y` outside quoted text.
+pub(crate) fn shows_day(format: &str) -> bool {
     let mut quoted = false;
     let mut code = String::new();
-    for c in f.number_format.to_ascii_lowercase().chars() {
+    for c in format.to_ascii_lowercase().chars() {
         match c {
             '"' => quoted = !quoted,
             c if !quoted => code.push(c),
@@ -74,7 +78,7 @@ fn is_date(book: &Workbook, format: Option<u16>) -> bool {
     code.contains('d') && code.contains('y')
 }
 
-fn date(serial: f64, from_1904: bool) -> Option<String> {
+pub(crate) fn date(serial: f64, from_1904: bool) -> Option<String> {
     if !(1.0..=3_000_000.0).contains(&serial) {
         return None;
     }
