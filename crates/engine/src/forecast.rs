@@ -8,13 +8,15 @@ use crate::db::{Account, AccountKind, Cents, Db, Scheduled, TxFilter, advance};
 use crate::i18n::{tr, trf};
 use crate::money::{fmt_date, fmt_eur};
 use anyhow::{Result, anyhow, bail};
-use chrono::{Days, NaiveDate};
+use chrono::{Datelike, Days, Months, NaiveDate};
 use serde::Serialize;
 
 /// The horizon when none is asked for, in days.
 pub const DEFAULT_DAYS: i64 = 90;
 /// The longest horizon, in days.
 pub const MAX_DAYS: i64 = 730;
+/// The most months a balance chart is projected ahead.
+pub const MAX_MONTHS_AHEAD: u32 = 12;
 /// The most past due dates of one scheduled transaction that are counted, about 270 years of a
 /// daily one; beyond it the projection is refused rather than left short.
 const MAX_OVERDUE: u32 = 100_000;
@@ -85,6 +87,19 @@ impl Forecast {
             day = next;
         }
         out
+    }
+
+    /// The balance at the end of each month after the one of `from`, by month as `YYYY-MM`; the last month's is
+    /// the balance at `until`.
+    pub fn month_ends(&self) -> Vec<(String, Cents)> {
+        let daily = self.daily();
+        let month = |d: &NaiveDate| (d.year(), d.month());
+        daily
+            .iter()
+            .zip(daily.iter().skip(1).map(Some).chain([None]))
+            .filter(|((d, _), next)| month(d) != month(&self.from) && next.is_none_or(|(n, _)| month(n) != month(d)))
+            .map(|((d, b), _)| (d.format("%Y-%m").to_string(), *b))
+            .collect()
     }
 
     /// One line that says how the account goes.
@@ -170,6 +185,21 @@ impl Db {
             let scheduled = self.scheduled()?;
             self.forecast_of(&a, &scheduled, today, days)
         })
+    }
+
+    /// The projected balance of an account at the end of each of the `months` months after the one of `today` (1 to
+    /// [`MAX_MONTHS_AHEAD`]), for its chart; nothing when nothing ahead changes it, neither a scheduled transaction
+    /// nor one in the books with a later date.
+    pub fn projected_month_ends(&self, account_id: i64, today: NaiveDate, months: u32) -> Result<Vec<(String, Cents)>> {
+        let months = months.clamp(1, MAX_MONTHS_AHEAD);
+        let until = today
+            .with_day(1)
+            .and_then(|first| first.checked_add_months(Months::new(months + 1)))
+            .and_then(|next| next.pred_opt())
+            .ok_or_else(|| anyhow!(tr("the date is not valid")))?;
+        let days = (until - today).num_days().clamp(1, MAX_DAYS);
+        let f = self.forecast(account_id, today, days)?;
+        Ok(if f.items.is_empty() { Vec::new() } else { f.month_ends() })
     }
 
     /// The projections of the accounts in use.

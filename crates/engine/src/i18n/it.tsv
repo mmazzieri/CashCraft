@@ -1470,3 +1470,6 @@ Record the difference ({amount})	Registra la differenza ({amount})
 Adds one transaction of the difference on the statement's day, in this category, ticked: then the reconciliation can be finished.	Aggiunge un movimento pari alla differenza nel giorno dell'estratto, in questa categoria, spuntato: poi la riconciliazione si può chiudere.
 Difference recorded	Differenza registrata
 the balance of an investment account follows its valuations: record a valuation instead	il saldo di un conto di investimento segue le sue valutazioni: registrare invece una valutazione
+{month}: {amount}, projected	{month}: {amount}, previsto
+Balance over time; projected at the end of {month}: {amount}	Saldo nel tempo; previsto a fine {month}: {amount}
+Dashed: the projected balance, from the transactions with a later date and the scheduled ones.	Tratteggiato: il saldo previsto, dai movimenti con data successiva e da quelli pianificati.
