@@ -66,7 +66,7 @@
   down, such as cash spent, is recorded as one transaction for the difference, and a counted balance can be set in
   one step (`cashcraft-cli reconcile adjust -a Wallet -b 42,50 -c Groceries`). See
   [docs/reconcile.md](docs/reconcile.md).
-- **Italian bank CSV and Excel 97 (`.xls`) import**, BPER's included: detects the encoding (UTF-8 or Windows-1252), the separator, the
+- **Italian bank CSV and Excel (`.xls`, `.xlsx`) import**, BPER's included: detects the encoding (UTF-8 or Windows-1252), the separator, the
   heading lines to skip and the columns by name (*Data contabile*, *Data valuta*, *Descrizione*,
   *Causale*, *Importo*, *Accrediti/Addebiti*, *Entrate/Uscite*, *Dare/Avere*…); reads Italian
   amounts (`1.234,56`) and dates (`dd/mm/yyyy`); pulls the merchant out of card payment
