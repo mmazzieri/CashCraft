@@ -1965,13 +1965,10 @@ pub fn line_chart(ui: &mut Ui, data: &[(String, Cents)], ahead: &[(String, Cents
             p.circle_stroke(*pt, 3.0, Stroke::new(1.5, pal().accent));
         }
         if i % step == 0 {
-            p.text(
-                Pos2::new(pt.x, plot.bottom() + 11.0),
-                Align2::CENTER_CENTER,
-                label(m),
-                FontId::proportional(11.0),
-                pal().muted,
-            );
+            // The last label ends at the edge of the chart, so that a month with its year is not cut.
+            let (x, align) =
+                if i + 1 == n && n > 1 { (rect.right(), Align2::RIGHT_CENTER) } else { (pt.x, Align2::CENTER_CENTER) };
+            p.text(Pos2::new(x, plot.bottom() + 11.0), align, label(m), FontId::proportional(11.0), pal().muted);
         }
     }
     if let Some(h) = resp.hover_pos()
