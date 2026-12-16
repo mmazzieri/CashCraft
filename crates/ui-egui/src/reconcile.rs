@@ -7,7 +7,9 @@ use cashcraft_engine::db::{AccountKind, Cents, Transaction};
 use cashcraft_engine::i18n::{tr, trf, trn};
 use cashcraft_engine::importer::ParsedRow;
 use cashcraft_engine::money::{fmt_date, fmt_plain, parse_amount, parse_date};
-use cashcraft_engine::reconcile::{LineView, Preview, Reconciled, Reconciliation, Source, Start, Stated, Status};
+use cashcraft_engine::reconcile::{
+    Difference, LineView, Preview, Reconciled, Reconciliation, Source, Start, Stated, Status,
+};
 use cashcraft_engine::transfers::OtherSide;
 use egui::{self, Color32, Frame, Key, Margin, Modifiers, RichText, Ui};
 
@@ -34,6 +36,10 @@ pub struct ReconcileState {
     pub chosen: std::collections::HashMap<i64, i64>,
     /// The first field still has to take the keyboard.
     pub focus: bool,
+    /// The category of the transaction that records the difference.
+    pub difference_category: Option<i64>,
+    /// The balance of the account follows its valuations: no difference can be recorded.
+    pub valued: bool,
 }
 
 /// A change that would touch reconciled transactions, asked again once the user says yes.
@@ -100,6 +106,7 @@ impl App {
             let open = or_report(self.db.open_reconciliation(account), &mut toast);
             r.preview = open.and_then(|id| or_report(self.db.preview_reconciliation(id).map(Some), &mut toast));
             r.history = or_report(self.db.reconciliations(Some(account)), &mut toast);
+            r.valued = or_report(self.db.follows_valuations(account), &mut toast);
             r.cursor = r.cursor.min(r.rows().saturating_sub(1));
             if r.date.is_empty() {
                 r.date = fmt_date(cashcraft_engine::db::today());
@@ -301,6 +308,7 @@ impl App {
         let mut finish = false;
         let mut exact = false;
         let mut discard = false;
+        let mut record = false;
         // The difference, large, above all.
         card(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -358,6 +366,32 @@ impl App {
                     discard = true;
                 }
             });
+            if r.difference != 0 && p.unmatched_lines == 0 && !st.valued {
+                // A category deleted meanwhile is none.
+                if st.difference_category.is_some_and(|c| !self.categories.iter().any(|k| k.id == c)) {
+                    st.difference_category = None;
+                }
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(tr("Not written down anywhere, such as cash spent:"));
+                    crate::gui::category_combo(
+                        ui,
+                        "reconcile_difference_category",
+                        &self.categories,
+                        &mut st.difference_category,
+                        tr("Uncategorized"),
+                    );
+                    if ui
+                        .button(trf("Record the difference ({amount})", &[("amount", &amount(r.difference, currency))]))
+                        .on_hover_text(tr(
+                            "Adds one transaction of the difference on the statement's day, in this category, ticked: then the reconciliation can be finished.",
+                        ))
+                        .clicked()
+                    {
+                        record = true;
+                    }
+                });
+            }
             ui.label(
                 RichText::new(tr(
                     "Arrows up and down choose a row · Space or Enter: match, confirm, add or tick it · Delete: undo its match · ⌘ Enter: finish",
@@ -467,6 +501,9 @@ impl App {
         } else if finish && r.difference == 0 && p.unmatched_lines == 0 {
             self.dialog = Some(Dialog::ConfirmReconcile(Step::Finish(id)));
             None
+        } else if record {
+            let d = Difference { category_id: st.difference_category, ..Default::default() };
+            Some(self.db.record_difference(id, &d).map(|_| tr("Difference recorded").into()))
         } else if exact {
             let pairs: Vec<(i64, i64)> =
                 p.lines.iter().filter_map(|l| l.exact.as_ref().map(|t| (l.line, t.id))).collect();

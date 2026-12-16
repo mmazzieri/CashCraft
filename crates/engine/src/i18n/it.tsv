@@ -1459,6 +1459,17 @@ rule {id} is skipped: {problem}	la regola {id} è saltata: {problem}
 Tags that were removed by hand are put back too.	Anche le etichette tolte a mano vengono rimesse.
 {n} of them has a category chosen by hand, which changes only with the box below ticked.	{n} di questi ha la categoria scelta a mano, che cambia solo con la casella qui sotto spuntata.
 {n} of them have a category chosen by hand, which changes only with the box below ticked.	{n} di questi hanno la categoria scelta a mano, che cambia solo con la casella qui sotto spuntata.
+Balance adjustment	Rettifica del saldo
+the books have the balance of the statement already: there is no difference to record	i registri hanno già il saldo dell'estratto: non c'è nessuna differenza da registrare
+the difference could not be recorded	non è stato possibile registrare la differenza
+difference recorded	differenza registrata
+balance adjusted: the difference was recorded and the account reconciled	saldo rettificato: la differenza è stata registrata e il conto riconciliato
+the books had that balance already: the account was reconciled	i registri avevano già quel saldo: il conto è stato riconciliato
+Not written down anywhere, such as cash spent:	Non annotato da nessuna parte, come i contanti spesi:
+Record the difference ({amount})	Registra la differenza ({amount})
+Adds one transaction of the difference on the statement's day, in this category, ticked: then the reconciliation can be finished.	Aggiunge un movimento pari alla differenza nel giorno dell'estratto, in questa categoria, spuntato: poi la riconciliazione si può chiudere.
+Difference recorded	Differenza registrata
+the balance of an investment account follows its valuations: record a valuation instead	il saldo di un conto di investimento segue le sue valutazioni: registrare invece una valutazione
 Debit of the card {card}	Addebito della carta {card}
 Paid from {account}	Pagata da {account}
 only a credit card is paid from another account	solo una carta di credito si paga da un altro conto

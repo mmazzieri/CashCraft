@@ -815,3 +815,100 @@ fn undoing_a_match_takes_back_every_key_it_gave() {
     db.undo_reconciliation(r).unwrap();
     assert_eq!(dump(&db.conn), before);
 }
+
+#[test]
+fn the_difference_is_recorded_as_one_transaction_and_the_reconciliation_finishes() {
+    let (db, a) = bank();
+    typed(&db, a, "2026-01-02", -120, "Bar", true);
+    let health = db.find_category("Health").unwrap().id;
+    let r = start(&db, a, "2026-01-31", 100_000 - 120 - 2_500, &[]);
+    assert!(db.finish_reconciliation(r).is_err());
+    let d = Difference { category_id: Some(health), ..Default::default() };
+    let id = db.record_difference(r, &d).unwrap();
+    let t = db.transaction(id).unwrap();
+    assert!(t.cleared && t.amount < 0 && t.category_id == Some(health) && t.date == day("2026-01-31"));
+    assert!(!t.payee.is_empty());
+    assert_eq!(db.reconciliation(r).unwrap().difference, 0);
+    // Nothing left to record.
+    assert!(db.record_difference(r, &d).is_err());
+    db.finish_reconciliation(r).unwrap();
+    assert!(db.transaction(id).unwrap().reconciled);
+    assert_sound(&db, "difference");
+}
+
+#[test]
+fn discarding_the_reconciliation_keeps_the_difference_as_a_transaction() {
+    let (db, a) = bank();
+    let r = start(&db, a, "2026-01-31", 100_000 + 700, &[]);
+    let id = db.record_difference(r, &Difference::default()).unwrap();
+    db.undo_reconciliation(r).unwrap();
+    let t = db.transaction(id).unwrap();
+    assert!(!t.reconciled && t.amount > 0);
+    assert_eq!(db.balance_on(a, day("2026-01-31")).unwrap(), 100_000 + 700);
+    assert_sound(&db, "discarded");
+}
+
+#[test]
+fn a_counted_balance_takes_every_transaction_records_the_rest_and_locks_them() {
+    let db = Db::open_in_memory().unwrap();
+    let cash = db.add_account("Wallet", AccountKind::Cash, "EUR", 10_000, "").unwrap();
+    let coffee = typed(&db, cash, "2026-03-02", -150, "Coffee", false);
+    let later = typed(&db, cash, "2026-03-20", -900, "Later", false);
+    let counted = 10_000 - 150 - 1_000;
+    let done = db.adjust_balance(cash, day("2026-03-10"), counted, &Difference::default()).unwrap();
+    assert_eq!(done.reconciliation.status, Status::Finished);
+    assert_eq!(done.ticked, 1);
+    let diff = db.transaction(done.transaction.unwrap()).unwrap();
+    assert!(diff.amount < 0 && diff.reconciled);
+    assert!(db.transaction(coffee).unwrap().reconciled);
+    assert!(!db.transaction(later).unwrap().reconciled);
+    assert_eq!(db.balance_on(cash, day("2026-03-10")).unwrap(), counted);
+    // A count that agrees adds nothing, and is a reconciliation all the same.
+    let again = db.adjust_balance(cash, day("2026-03-15"), counted, &Difference::default()).unwrap();
+    assert!(again.transaction.is_none());
+    assert_eq!(again.reconciliation.status, Status::Finished);
+    // Not before the last count, and not while one is open.
+    assert!(db.adjust_balance(cash, day("2026-03-01"), 0, &Difference::default()).is_err());
+    start(&db, cash, "2026-03-31", 0, &[]);
+    let before = dump(&db.conn);
+    assert!(db.adjust_balance(cash, day("2026-03-31"), 0, &Difference::default()).is_err());
+    assert_eq!(dump(&db.conn), before);
+    assert_sound(&db, "counted");
+}
+
+#[test]
+fn the_operations_adjust_a_balance_with_a_category() {
+    let db = Db::open_in_memory().unwrap();
+    db.add_account("Wallet", AccountKind::Cash, "EUR", 5_000, "").unwrap();
+    let v = ops::call(
+        &db,
+        "adjust_balance",
+        &json!({"account": "Wallet", "balance": "42,50", "date": "2026-03-10", "category": "Health", "payee": "Count"}),
+        None,
+    )
+    .unwrap();
+    assert_eq!(v["transaction"]["payee"], "Count");
+    assert_eq!(v["transaction"]["category"], "Health");
+    assert_eq!(v["transaction"]["amount"], "-7.50");
+    assert_eq!(v["reconciliation"]["difference"], "0.00");
+    assert!(ops::call(&db, "adjust_balance", &json!({"account": "Wallet", "balance": "1e30"}), None).is_err());
+    assert_sound(&db, "ops");
+}
+
+#[test]
+fn the_value_of_an_investment_is_not_adjusted_by_a_count() {
+    let db = Db::open_in_memory().unwrap();
+    let fund = db.add_account("Fund", AccountKind::Investment, "EUR", 100_000, "").unwrap();
+    db.record_valuation(fund, day("2026-03-31"), 103_500).unwrap();
+    let before = dump(&db.conn);
+    assert!(db.adjust_balance(fund, day("2026-03-31"), 102_500, &Difference::default()).is_err());
+    assert_eq!(dump(&db.conn), before);
+    let r = start(&db, fund, "2026-03-31", 102_500, &[]);
+    assert!(db.record_difference(r, &Difference::default()).is_err());
+    db.undo_reconciliation(r).unwrap();
+    // A kind changed after the valuations keeps them, and so the refusal.
+    db.update_account(fund, "Fund", AccountKind::Bank, 100_000, "", false).unwrap();
+    assert!(db.follows_valuations(fund).unwrap());
+    assert!(db.adjust_balance(fund, day("2026-03-31"), 102_500, &Difference::default()).is_err());
+    assert_sound(&db, "investment");
+}

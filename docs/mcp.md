@@ -87,11 +87,13 @@ it, `list_card_statements` shows them all. See [cards.md](cards.md).
 
 `start_reconciliation` (an `account`, and a `path` of a statement, or `balance` and `date`), `preview_reconciliation`,
 `match_reconciliation` (`pairs`: `"3=41,5=42"`, line number and transaction id), `unmatch_reconciliation`,
-`add_reconciliation_lines`, `clear_reconciliation_transactions`, `finish_reconciliation`, `undo_reconciliation` and
-`list_reconciliations` ([reconcile.md](reconcile.md)). Their amounts are exact decimal text. The agent proposes and the
+`add_reconciliation_lines`, `clear_reconciliation_transactions`, `record_reconciliation_difference` (one transaction
+for the difference, in a `category`), `finish_reconciliation`, `undo_reconciliation`, `adjust_balance` (an
+`account` brought to a `balance` counted on a `date`, such as cash, in one change) and `list_reconciliations`
+([reconcile.md](reconcile.md)). Their amounts are exact decimal text. The agent proposes and the
 user confirms: show the balance a file states (`stated`) before relying on it, and the proposed matches before
 passing them; exact ones may go together if the user says so, proposed ones one by one, with the ids of the preview.
-Ask before finishing or undoing. `update_transaction`, `delete_transaction`, `turn_into_transfer`, `separate_transfer`,
+Ask before finishing, undoing, recording a difference or adjusting a balance, and ask for the category. `update_transaction`, `delete_transaction`, `turn_into_transfer`, `separate_transfer`,
 `delete_entry`, `link_card_payment`, `unlink_card_payment` and `set_account_currency` are refused when they would
 change the amount, date or account of a reconciled transaction, unclear or delete it, or the currency of a
 reconciled account, and the error names it: ask the user, then pass
