@@ -61,7 +61,11 @@ can be changed and that are remembered for the account. The balances are not imp
 the movements must add up from one to the other, and a list with a row that could not be read or that does not
 add up is refused whole. Lists of different periods may overlap: rows already imported are skipped.
 
-The heading above the table names the account: the bank on its first line, and the IBAN, which is taken only when
+Another layout has *Data*, *Causale*, *Beneficiario* and *Importo*. Each booking has a separate *Data valuta*
+line and a value date. Wrapped text stays with its movement. This layout gives no account identifier or balances,
+so choose the account in the preview. No reconciliation balance is proposed.
+
+In the first layout the heading above the table names the account: the bank on its first line, and the IBAN, which is taken only when
 its check digits are right. The list goes to the account with that IBAN; when none has it, the import proposes a
 new current account named after the bank, with that IBAN and the list's opening balance as its own, and the name
 can be changed or emptied to choose an account that is there. An account chosen that has no IBAN is given the

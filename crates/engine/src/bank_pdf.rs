@@ -121,6 +121,14 @@ struct Columns {
     text: f64,
 }
 
+/// A separate date, cause, beneficiary and amount column layout.
+#[derive(Clone, Copy, Debug)]
+struct SplitColumns {
+    cause: f64,
+    beneficiary: f64,
+    amount: f64,
+}
+
 fn columns(line: &Line) -> Option<Columns> {
     let words: Vec<String> = line.words.iter().map(|w| compact(&w.text)).collect();
     let at = |name: &str| words.iter().position(|w| w == name);
@@ -133,6 +141,17 @@ fn columns(line: &Line) -> Option<Columns> {
     ok.then_some(Columns { value: word(value)?.x0, amount: word(valuta)?.x1, text: word(descrizione)?.x0 })
 }
 
+fn split_columns(line: &Line) -> Option<SplitColumns> {
+    let words: Vec<String> = line.words.iter().map(|w| compact(&w.text)).collect();
+    let at = |name: &str| words.iter().position(|w| w == name);
+    let (date, cause, beneficiary, amount) = (at("DATA")?, at("CAUSALE")?, at("BENEFICIARIO")?, at("IMPORTO")?);
+    let word = |i: usize| line.words.get(i);
+    if !(date < cause && cause < beneficiary && beneficiary < amount) {
+        return None;
+    }
+    Some(SplitColumns { cause: word(cause)?.x0, beneficiary: word(beneficiary)?.x0, amount: word(amount)?.x0 })
+}
+
 /// The words of a line of the body, column by column.
 #[derive(Default)]
 struct Cells {
@@ -140,6 +159,14 @@ struct Cells {
     value: Vec<String>,
     amount: Vec<String>,
     text: Vec<String>,
+}
+
+#[derive(Default)]
+struct SplitCells {
+    booking: Vec<String>,
+    cause: Vec<String>,
+    beneficiary: Vec<String>,
+    amount: Vec<String>,
 }
 
 fn cells(words: &[Word], c: &Columns) -> Cells {
@@ -159,6 +186,28 @@ fn cells(words: &[Word], c: &Columns) -> Cells {
     out
 }
 
+fn split_cells(words: &[Word], c: &SplitColumns) -> SplitCells {
+    let mut out = SplitCells::default();
+    for word in words {
+        let cell = if word.x0 >= c.amount - 3.0
+            || (word.x1 >= c.amount
+                && word.x0 >= c.beneficiary
+                && word.text.contains(',')
+                && word.text.chars().any(|ch| ch.is_ascii_digit()))
+        {
+            &mut out.amount
+        } else if word.x0 >= c.beneficiary - 3.0 {
+            &mut out.beneficiary
+        } else if word.x0 >= c.cause - 3.0 {
+            &mut out.cause
+        } else {
+            &mut out.booking
+        };
+        cell.push(word.text.clone());
+    }
+    out
+}
+
 /// A description longer than any bank writes is not cut: the list is refused. Counted as it is joined.
 fn too_long(text: &[String]) -> bool {
     text.iter().map(|t| t.chars().count() + 1).sum::<usize>() > MAX_TEXT + 1
@@ -174,6 +223,13 @@ struct Row {
 }
 
 pub fn parse(pages: &[Page]) -> Result<Movements, Failure> {
+    if pages.iter().any(|page| page.iter().any(|line| split_columns(line).is_some())) {
+        return parse_split_columns(pages);
+    }
+    parse_standard_columns(pages)
+}
+
+fn parse_standard_columns(pages: &[Page]) -> Result<Movements, Failure> {
     let mut rows: Vec<Row> = Vec::new();
     let (mut opening, mut closing, mut unread, mut found) = (None, None, 0usize, false);
     let (mut closing_on, mut bank, mut iban) = (None, String::new(), String::new());
@@ -268,6 +324,85 @@ pub fn parse(pages: &[Page]) -> Result<Movements, Failure> {
         out.rows.push([r.booking, r.value, r.figure, r.text.join(" ")]);
     }
     Ok(out)
+}
+
+/// Each booking is followed by a "Data valuta" label and a date. A date
+/// without an amount is only a value date after that label.
+fn parse_split_columns(pages: &[Page]) -> Result<Movements, Failure> {
+    let mut out = Movements::default();
+    for page in pages {
+        let Some((start, columns)) = page.iter().enumerate().find_map(|(i, l)| split_columns(l).map(|c| (i, c))) else {
+            return Err(Failure::Mismatch);
+        };
+        let mut current: Option<SplitCells> = None;
+        let mut awaiting_value = false;
+        let mut previous_y = None;
+        for line in page.iter().skip(start + 1) {
+            let parts = split_cells(&line.words, &columns);
+            let date = parts.booking.join(" ");
+            let on = parse_date(&date);
+            let label = compact(&date) == "DATAVALUTA";
+            // Ignore isolated page furniture, but keep looking for later rows.
+            let gap = previous_y.is_some_and(|y: f64| line.y - y > 50.0);
+            if gap && on.is_none() && !label && parse_amount_with(&parts.amount.join(""), Some(true)).is_err() {
+                continue;
+            }
+            previous_y = Some(line.y);
+            if !parts.amount.is_empty() {
+                on.ok_or(Failure::Mismatch)?;
+                if awaiting_value {
+                    return Err(Failure::Mismatch);
+                }
+                if let Some(row) = current.take() {
+                    finish_split(row, &mut out)?;
+                }
+                current = Some(parts);
+                continue;
+            }
+            let row = current.as_mut().ok_or(Failure::Mismatch)?;
+            if label && !awaiting_value && row.booking.len() == 1 {
+                awaiting_value = true;
+            } else if awaiting_value && on.is_some() {
+                row.booking.push(date);
+                awaiting_value = false;
+            } else if !date.is_empty() {
+                return Err(Failure::Mismatch);
+            }
+            row.cause.extend(parts.cause);
+            row.beneficiary.extend(parts.beneficiary);
+            if too_long(&row.cause) || too_long(&row.beneficiary) {
+                return Err(Failure::TooLarge);
+            }
+        }
+        finish_split(current.ok_or(Failure::Mismatch)?, &mut out)?;
+    }
+    out.rows.reverse();
+    Ok(out)
+}
+
+fn finish_split(row: SplitCells, out: &mut Movements) -> Result<(), Failure> {
+    let [booking, value] = row.booking.as_slice() else { return Err(Failure::Mismatch) };
+    if out.rows.len() >= MAX_ROWS || too_long(&row.cause) || too_long(&row.beneficiary) {
+        return Err(Failure::TooLarge);
+    }
+    let amount = row.amount.join("");
+    let figure = amount.trim_end_matches('\u{fffd}');
+    parse_amount_with(figure, Some(true)).map_err(|_| Failure::Mismatch)?;
+    let mut description = row.cause.join(" ");
+    let beneficiary = row.beneficiary.join(" ");
+    let beneficiary = beneficiary.trim_matches([' ', '-']);
+    if !beneficiary.is_empty() && iban(beneficiary).is_none() {
+        if !description.is_empty() {
+            description.push_str(" — ");
+        }
+        description.push_str("Beneficiario: ");
+        description.push_str(beneficiary);
+    }
+    if description.chars().count() > MAX_TEXT {
+        return Err(Failure::TooLarge);
+    }
+    out.rows.push([booking.clone(), value.clone(), figure.to_owned(), description]);
+    Ok(())
 }
 
 #[cfg(test)]

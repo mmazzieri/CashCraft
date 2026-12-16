@@ -5,6 +5,40 @@ use crate::ledger::tests::assert_sound;
 use crate::pdf::tests::{Font, document, read_pages};
 use crate::testing::{Item, Seeded, helvetica, movements};
 
+#[test]
+fn separate_beneficiary_and_value_date_lines() {
+    let mut items = Vec::new();
+    for (y, cells) in [
+        (50., ["Data", "Causale", "Beneficiario", "Importo"]),
+        (75., ["05/12/2026", "Bonifico", "Ditta", "-1.234,56"]),
+        (85., ["Data valuta", "per lavori", "Esempio", ""]),
+        (95., ["04/12/2026", "in casa", "", ""]),
+        (160., ["02/12/2026", "Rimborso", "-", "20,00"]),
+        (170., ["Data valuta", "", "", ""]),
+        (180., ["02/12/2026", "", "", ""]),
+        (780., ["Pagina", "1 di 1", "", ""]),
+    ] {
+        for (x, text) in [30., 130., 310., 490.].into_iter().zip(cells) {
+            if !text.is_empty() {
+                items.push(Item { page: 0, x, y, text: text.into() });
+            }
+        }
+    }
+    let list = read(&items, Font::NotEmbedded).unwrap();
+    assert!(list.iban.is_empty() && list.opening.is_none() && list.closing.is_none());
+    assert_eq!(list.rows[1][1], "04/12/2026");
+    let t = importer::movements_table(&list);
+    let (rows, skipped) = importer::parse_rows(&t, &t.mapping, false);
+    assert_eq!((rows.len(), skipped), (2, 0));
+    assert_eq!(rows[0].amount, 2000);
+    assert_eq!(rows[0].payee, "Rimborso");
+    assert_eq!(rows[1].amount, -123456);
+    assert_eq!(rows[1].payee, "Ditta Esempio");
+    assert!(rows[1].memo.contains("Bonifico per lavori in casa"));
+    items.retain(|i| i.text != "20,00");
+    assert_eq!(read(&items, Font::NotEmbedded), Err(Failure::Mismatch));
+}
+
 fn file(items: &[Item], font: Font) -> Vec<u8> {
     match font {
         // As banks print it.
