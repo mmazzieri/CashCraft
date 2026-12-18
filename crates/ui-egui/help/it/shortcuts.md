@@ -1,7 +1,5 @@
 # Scorciatoie da tastiera
 
-Sul Mac, ⌘ prende il posto di Ctrl.
-
 ## Ovunque
 
 - **F1**: questa guida, alla pagina della vista sullo schermo

@@ -4,7 +4,7 @@ Everything is in one data file. The bar at the bottom of the window shows which 
 
 ## File menu
 
-- **Open a data file…** (Ctrl/⌘+O) uses another file.
+- **Open a data file…** (Ctrl+O) uses another file.
 - **Save in another folder…** puts a complete copy in the folder you choose, checks it and uses it from then on; the old file stays.
 - **Move to another folder…** does the same, then removes the old file.
 - **Status of the data file and synchronisation…** shows where the file is, how it is used and whether there are conflicts.

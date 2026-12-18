@@ -249,9 +249,9 @@ impl App {
             }
             if st.rows.is_empty() {
                 ui.label(
-                    RichText::new(tr(
+                    RichText::new(crate::gui::keys(tr(
                         "To match the lines of a statement, import it (⌘I) and choose to reconcile at the end.",
-                    ))
+                    )))
                     .color(pal().muted)
                     .size(12.5),
                 );
@@ -356,7 +356,7 @@ impl App {
                 }
                 if p.exact_pending > 0
                     && ui
-                        .button(trf("Match all exact ones ({n}) (⌘E)", &[("n", &p.exact_pending)]))
+                        .button(crate::gui::keys(&trf("Match all exact ones ({n}) (⌘E)", &[("n", &p.exact_pending)])))
                         .on_hover_text(tr("The lines whose own imported transaction is in the books."))
                         .clicked()
                 {
@@ -393,9 +393,9 @@ impl App {
                 });
             }
             ui.label(
-                RichText::new(tr(
+                RichText::new(crate::gui::keys(tr(
                     "Arrows up and down choose a row · Space or Enter: match, confirm, add or tick it · Delete: undo its match · ⌘ Enter: finish",
-                ))
+                )))
                 .color(pal().muted)
                 .size(12.0),
             );

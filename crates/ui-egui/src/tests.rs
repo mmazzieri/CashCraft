@@ -1854,6 +1854,12 @@ fn the_help_has_every_page_in_both_languages() {
         }
         assert_eq!(sections(Lang::En), sections(Lang::It), "{t:?} has the same sections in both languages");
         assert_ne!(t.title(Lang::En), t.title(Lang::It), "{t:?} is translated");
+        // Keys are written once, as on Windows and Linux, and shown as the Mac writes them only there.
+        for l in [Lang::En, Lang::It] {
+            let page = t.page(l);
+            assert!(!page.contains('⌘') && !page.contains("Ctrl/"), "{t:?} in {l:?} names the keys of one computer");
+            assert!(!crate::gui::keys_on(page, true).contains("Ctrl"), "{t:?} in {l:?} shows no Ctrl on the Mac");
+        }
     }
 }
 
@@ -1891,4 +1897,16 @@ fn f1_opens_the_help_of_the_view_on_screen() {
         frame(&mut app, vec![f1(true), f1(false)]);
         assert_eq!(app.menu_window, Some(crate::menu::MenuWindow::Help(crate::help::Topic::Reconcile)));
     });
+}
+
+/// Keys are named as the computer writes them, whichever way the text was written: Ctrl on Windows and Linux, ⌘ on
+/// the Mac, never the other one (#97).
+#[test]
+fn keys_are_named_as_this_computer_names_them() {
+    use crate::gui::keys_on;
+    for text in ["New transaction (⌘N)", "· ⌘ Enter: finish", "(Ctrl+R)", "Ctrl+Z and ⌘E"] {
+        assert!(!keys_on(text, false).contains('⌘'), "{text} on Windows and Linux");
+        assert!(!keys_on(text, true).contains("Ctrl"), "{text} on the Mac");
+    }
+    assert_eq!(keys_on("· ⌘ Enter: finish", false), "· Ctrl+Enter: finish");
 }

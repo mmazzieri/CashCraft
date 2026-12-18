@@ -3,7 +3,8 @@
 //!
 //! The pages are Markdown files beside the sources (`help/en`, `help/it`), each written whole in its language rather
 //! than sentence by sentence through `it.tsv`. Only a little of Markdown is read: `#` and `##` headings, `- ` items,
-//! numbered items, paragraphs and `**bold**`.
+//! numbered items, paragraphs and `**bold**`. Keys are written as on Windows and Linux (`Ctrl+O`) and shown as this
+//! computer writes them (`⌘O` on the Mac).
 
 use crate::gui::{View, pal};
 use cashcraft_engine::i18n::{Lang, lang, tr};
@@ -122,6 +123,7 @@ pub fn show(ui: &mut Ui, topic: Topic) -> Topic {
 
 /// Draws the little Markdown of a page.
 pub fn render(ui: &mut Ui, page: &str) {
+    let page = crate::gui::keys(page);
     for block in page.split("\n\n") {
         let block = block.trim();
         if block.is_empty() {

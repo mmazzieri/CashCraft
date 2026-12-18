@@ -1,6 +1,6 @@
 # Importare un estratto conto
 
-**⬇ Importa** (Ctrl/⌘+I), **File › Importa un estratto conto…**, oppure un file trascinato sulla finestra.
+**⬇ Importa** (Ctrl+I), **File › Importa un estratto conto…**, oppure un file trascinato sulla finestra.
 
 CashCraft legge:
 

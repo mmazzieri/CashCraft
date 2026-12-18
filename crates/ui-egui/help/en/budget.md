@@ -8,4 +8,4 @@ A spending limit for each category, month by month. The bar of each category fil
 
 ## Envelopes
 
-Every euro that arrives is given to an envelope, until nothing is left to give. Spending takes from the envelope of its category; what is left goes on to the next month. **↑** and **↓** move between envelopes, **Enter** changes the amount, **Ctrl/⌘+Z** undoes the last change.
+Every euro that arrives is given to an envelope, until nothing is left to give. Spending takes from the envelope of its category; what is left goes on to the next month. **↑** and **↓** move between envelopes, **Enter** changes the amount, **Ctrl+Z** undoes the last change.

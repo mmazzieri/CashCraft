@@ -296,7 +296,7 @@ impl App {
                     }
                 });
                 ui.label(
-                    RichText::new(tr("Arrows up and down choose an envelope · type an amount or press Enter to assign it · Enter saves · Esc cancels · ⌘Z undoes the last change of the month"))
+                    RichText::new(crate::gui::keys(tr("Arrows up and down choose an envelope · type an amount or press Enter to assign it · Enter saves · Esc cancels · ⌘Z undoes the last change of the month")))
                         .color(pal().muted)
                         .size(12.0),
                 );
@@ -418,7 +418,7 @@ impl App {
                         todo = Some(Do::Budgets);
                     }
                     if let Some(g) = last
-                        && ui.button(tr("Undo the last change of the month")).on_hover_text("⌘Z").clicked()
+                        && ui.button(tr("Undo the last change of the month")).on_hover_text(crate::gui::keys("⌘Z")).clicked()
                     {
                         todo = Some(Do::Undo(Some(g)));
                     }
@@ -483,7 +483,7 @@ impl App {
             Do::Delete(id) => {
                 self.envelopes.settings = None;
                 self.envelopes.deleting = None;
-                self.db.delete_envelope(id, month).map(|_| tr("Envelope deleted: ⌘Z brings it back").to_string())
+                self.db.delete_envelope(id, month).map(|_| crate::gui::keys(tr("Envelope deleted: ⌘Z brings it back")))
             }
             Do::Start => self
                 .db

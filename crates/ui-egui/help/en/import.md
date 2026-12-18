@@ -1,6 +1,6 @@
 # Importing a statement
 
-**⬇ Import** (Ctrl/⌘+I), **File › Import a bank statement…**, or a file dropped on the window.
+**⬇ Import** (Ctrl+I), **File › Import a bank statement…**, or a file dropped on the window.
 
 CashCraft reads:
 

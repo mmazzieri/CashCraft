@@ -1,7 +1,5 @@
 # Keyboard shortcuts
 
-On the Mac, ⌘ takes the place of Ctrl.
-
 ## Everywhere
 
 - **F1**: this help, at the page of the view on screen

@@ -148,6 +148,17 @@ pub const PALETTE: [Color32; 10] = [
 ];
 
 /// The languages to choose from: the system's when `None`. Languages have their own names.
+/// A text that names keys, as this computer writes them: `Ctrl+N` on Windows and Linux, `⌘N` on the Mac, whichever of
+/// the two it was written with (#97).
+pub fn keys(text: &str) -> String {
+    keys_on(text, cfg!(target_os = "macos"))
+}
+
+/// [`keys`] for a Mac or for another computer.
+pub fn keys_on(text: &str, mac: bool) -> String {
+    if mac { text.replace("Ctrl+", "⌘") } else { text.replace("⌘ ", "Ctrl+").replace('⌘', "Ctrl+") }
+}
+
 pub const LANGUAGES: [Option<Lang>; 3] = [None, Some(Lang::En), Some(Lang::It)];
 
 pub fn language_name(l: Option<Lang>) -> &'static str {
