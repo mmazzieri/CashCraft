@@ -446,6 +446,57 @@ fn a_list_of_movements_finds_or_makes_its_account() {
     }
 }
 
+/// Files chosen together are read into one list by date, a file of another kind is left out, and the import
+/// takes what the user said of each row to the file it came from.
+#[test]
+fn files_chosen_together_are_one_list() {
+    use crate::gui::ImportState;
+    use cashcraft_engine::duplicates::{Choice, Decision};
+    use cashcraft_engine::importer::Choices;
+    let dir = std::env::temp_dir().join(format!("cashcraft-ui-many-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let csv = |n: u32, rows: &str| {
+        let f = dir.join(format!("{n}.csv"));
+        std::fs::write(&f, format!("Data;Descrizione;Importo\n{rows}")).unwrap();
+        f
+    };
+    let march = csv(3, "02/03/2026;Bar March;-1,20\n03/03/2026;Shop March;-7,00\n");
+    let february = csv(2, "02/02/2026;Bar February;-1,20\n");
+    let other = dir.join("other.csv");
+    std::fs::write(&other, "Quando,Cosa,Quanto\n2026-01-05,Other,-3.00\n").unwrap();
+    let db = Db::open_in_memory().unwrap();
+    let bank = db.add_account("Bank", AccountKind::Bank, "EUR", 0, "").unwrap();
+    // The shop was in the books already, from the bank's other file.
+    let ofx = dir.join("earlier.ofx");
+    let body = "<OFX><STMTRS><CURDEF>EUR<BANKACCTFROM><ACCTID>1</BANKACCTFROM><BANKTRANLIST><STMTTRN>\
+                <DTPOSTED>20260303<TRNAMT>-7.00<FITID>A<NAME>SHOP</STMTTRN></BANKTRANLIST></STMTRS></OFX>";
+    std::fs::write(&ofx, body).unwrap();
+    let earlier = cashcraft_engine::importer::load(&ofx).unwrap();
+    let earlier_rows = cashcraft_engine::importer::read_rows(&earlier, &Default::default()).rows;
+    cashcraft_engine::importer::import(&db, bank, &earlier, &earlier_rows, 0, false).unwrap();
+    let mut st = ImportState { account: Some(bank), ..Default::default() };
+    st.choose(vec![march, other, february]);
+    let start = std::time::Instant::now();
+    while !st.poll() {
+        assert!(start.elapsed().as_secs() < 20);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let payees: Vec<&str> = st.rows.iter().map(|r| r.payee.as_str()).collect();
+    assert!(payees.len() == 3 && payees[0].contains("February") && payees[2].contains("Shop"), "{payees:?}");
+    assert!(st.left_out.len() == 1 && st.left_out[0].contains("other.csv"));
+    // Analyze reads again the files of the list, the earliest first.
+    assert!(st.path_text.ends_with("2.csv") && st.more_files.len() == 1 && st.more_files[0].ends_with("3.csv"));
+    st.compare(&db).unwrap();
+    let shop = st.likely.iter().find(|l| l.payee.contains("Shop")).map(|l| l.index).unwrap();
+    assert!(!st.can_import());
+    st.decided.insert(shop, Choice::Skip(None));
+    assert!(st.can_import());
+    let choices = Choices { likely: Decision { each: st.decided.clone(), ..Default::default() }, ..Default::default() };
+    let res = db.atomically(|| st.import_all(&db, bank, &choices)).unwrap();
+    assert!(res.added == 2 && res.same == 1, "{res:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The window goes on while a file is read, and what was not waited for is not shown.
 #[test]
 fn a_file_is_read_beside_the_window() {

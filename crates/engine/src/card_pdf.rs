@@ -400,6 +400,9 @@ fn headed_figure(page: &Page) -> Option<Cents> {
 }
 
 pub fn parse(pages: &[Page]) -> Result<Statement, Failure> {
+    if bcc::is_one(pages) {
+        return bcc::parse(pages);
+    }
     let sum = |v: &[Cents]| checked_total(v.iter().copied()).ok_or(Failure::Unknown);
     let mut s = Statement::default();
     // The summary ends where the list of the movements starts.
@@ -507,17 +510,24 @@ pub fn parse(pages: &[Page]) -> Result<Statement, Failure> {
     if let (Some(said), Some(debit)) = (first.and_then(headed_figure), s.debit) {
         s.checks.push(Check { kind: CheckKind::FirstPage, expected: Some(debit), found: said });
     }
-    // Without a date nothing is imported: this one only lets the rows be shown.
-    let date = s.closing.or(s.debit_date).unwrap_or_default();
     if duty != 0 {
+        let date = s.closing.or(s.debit_date).unwrap_or_default();
         purchases.push(Row { date, amount: duty, description: "Imposta di bollo".into(), note: String::new() });
     }
-    if purchases.len() + instalments.len() > MAX_ROWS {
+    purchases.extend(instalments);
+    finish(s, purchases)
+}
+
+/// The rows as they are imported, with what tells them apart.
+fn finish(mut s: Statement, rows: Vec<Row>) -> Result<Statement, Failure> {
+    if rows.len() > MAX_ROWS {
         return Err(Failure::TooLarge);
     }
+    // Without a date nothing is imported: this one only lets the rows be shown.
+    let date = s.closing.or(s.debit_date).unwrap_or_default();
     let of = format!("card|{date}|{}", s.cards.join(","));
     let short = |t: &str| t.chars().take(MAX_TEXT).collect::<String>();
-    for r in purchases.into_iter().chain(instalments) {
+    for r in rows {
         // Without spaces, so that reading them better one day does not change the key.
         let key = short(&format!("{of}|{}|{}|{}", r.date, r.amount, compact(&r.description).to_lowercase()));
         let amount = r.amount.saturating_neg();
@@ -530,6 +540,8 @@ pub fn parse(pages: &[Page]) -> Result<Statement, Failure> {
     s.rows.sort_by_key(|r| r.date);
     Ok(s)
 }
+
+mod bcc;
 
 #[cfg(test)]
 pub(crate) mod tests;

@@ -429,7 +429,16 @@ impl App {
                     });
                 }
                 Dialog::Import(st) => {
-                    let (k, m) = self.import_dialog(ui, st, &accounts);
+                    // Many files make a long window: it scrolls within the screen.
+                    let screen = ui.ctx().content_rect();
+                    let room = (screen.height() - 80.0).max(200.0);
+                    ui.set_min_width((screen.width() - 120.0).clamp(480.0, 900.0));
+                    let (k, m) = egui::ScrollArea::vertical()
+                        .id_salt("import_dialog")
+                        .max_height(room)
+                        .min_scrolled_height(room)
+                        .show(ui, |ui| self.import_dialog(ui, st, &accounts))
+                        .inner;
                     keep = k;
                     if m.is_some() {
                         message = m;
@@ -850,8 +859,11 @@ impl App {
         );
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.button(tr("📂 Choose file…")).clicked()
-                && let Some(p) = rfd::FileDialog::new()
+            if ui
+                .button(tr("📂 Choose files…"))
+                .on_hover_text(tr("One or more: their transactions are imported in one list"))
+                .clicked()
+                && let Some(files) = rfd::FileDialog::new()
                     .add_filter(
                         "CSV, Excel, OFX, PDF",
                         &[
@@ -859,16 +871,19 @@ impl App {
                             "PDF",
                         ],
                     )
-                    .pick_file()
+                    .pick_files()
             {
-                st.path_text = p.display().to_string();
-                st.load();
+                st.choose(files);
             }
             let r = ui.add(
                 egui::TextEdit::singleline(&mut st.path_text)
                     .hint_text(tr("…or paste the path of the file"))
                     .desired_width(440.0),
             );
+            // A path typed by hand is one file.
+            if r.changed() {
+                st.more_files.clear();
+            }
             if ui.button(tr("Analyze")).clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
                 st.load();
             }
@@ -877,10 +892,14 @@ impl App {
             self.card_account(st);
             self.list_account(st);
         }
+        if !st.more_files.is_empty() {
+            let text = trn(st.more_files.len() + 1, "{n} file chosen", "{n} files chosen");
+            ui.label(RichText::new(text).color(pal().muted));
+        }
         if st.loading.is_some() {
             ui.horizontal(|ui| {
                 software::spinner(ui);
-                ui.label(tr("Reading the file…"));
+                ui.label(if st.more_files.is_empty() { tr("Reading the file…") } else { tr("Reading the files…") });
                 if ui.button(tr("Stop")).clicked() {
                     st.loading = None;
                 }
@@ -889,6 +908,9 @@ impl App {
         }
         if !st.error.is_empty() {
             ui.label(RichText::new(&st.error).color(pal().red));
+        }
+        for left in &st.left_out {
+            ui.label(RichText::new(format!("⚠ {}", trf("left out: {why}", &[("why", left)]))).color(pal().amber));
         }
         if let Some(res) = &st.result {
             ui.add_space(10.0);
@@ -926,7 +948,7 @@ impl App {
                     keep = false;
                     msg = Some(Ok(String::new()));
                 }
-                if let (Some(a), Some(t)) = (st.account, st.table.as_ref())
+                if let (Some(a), Some(t)) = (st.account, st.table.as_ref().filter(|_| st.others.is_empty()))
                     && ui
                         .button(tr("🔒 Reconcile with this statement"))
                         .on_hover_text(tr("Its balance against the books, line by line"))
@@ -950,12 +972,31 @@ impl App {
         if let Err(e) = st.load_saved(&self.db) {
             st.error = format!("{e:#}");
         }
-        let statement = st.table.as_ref().and_then(|t| t.statement.clone());
-        if let Some(s) = &statement {
-            statement_summary(ui, s, &mut st.allow_mismatch);
-        } else if st.table.as_ref().is_some_and(|t| t.ofx.is_some()) {
+        let statements: Vec<Statement> = st.statements().cloned().collect();
+        let statement = statements.first().cloned();
+        if let [one] = statements.as_slice() {
+            statement_summary(ui, one, &mut st.allow_mismatch);
+        }
+        // Several statements: a line each, opened when it does not add up.
+        for (i, s) in statements.iter().enumerate().filter(|_| statements.len() > 1) {
+            let mark = if s.is_sound() { "✔" } else { "✖" };
+            let title = format!("{mark} {}", statement_title(s));
+            egui::CollapsingHeader::new(title).id_salt(("statement", i)).default_open(!s.is_sound()).show(ui, |ui| {
+                statement_summary(ui, s, &mut st.allow_mismatch);
+            });
+        }
+        if !st.others.is_empty() {
+            let names: Vec<String> = std::iter::once(crate::gui::file_name(std::path::Path::new(st.path_text.trim())))
+                .chain(st.others.iter().map(|(p, _)| crate::gui::file_name(p)))
+                .collect();
+            let text = trf("In one list: {files}", &[("files", &names.join(", "))]);
+            ui.label(RichText::new(text).color(pal().muted).size(12.5));
+        }
+        if statement.is_none() && st.table.as_ref().is_some_and(|t| t.ofx.is_some()) {
             ofx_statements(ui, st);
-        } else if let Some(t) = &st.table {
+        } else if statement.is_none()
+            && let Some(t) = &st.table
+        {
             ui.add_space(8.0);
             let comma = st.settings().comma(t);
             ui.label(
@@ -1139,7 +1180,7 @@ impl App {
             if ui.add_enabled(can, btn).clicked() {
                 let r = self.db.atomically(|| -> Result<(i64, ImportResult)> {
                     let acc = st.destination(&self.db, &self.accounts, statement.is_some())?;
-                    let table = st.table.as_ref().ok_or_else(|| anyhow::anyhow!(tr("choose a file")))?;
+                    st.table.as_ref().ok_or_else(|| anyhow::anyhow!(tr("choose a file")))?;
                     let settings = st.settings();
                     let choices = importer::Choices {
                         allow_mismatch: st.allow_mismatch,
@@ -1147,7 +1188,7 @@ impl App {
                         settings: st.convincing.then_some(&settings),
                         sign_confirmed: st.sign_by_hand,
                     };
-                    let res = importer::import_with(&self.db, acc, table, &st.rows, st.skipped, &choices)?;
+                    let res = st.import_all(&self.db, acc, &choices)?;
                     Ok((acc, res))
                 });
                 match r {
@@ -1414,7 +1455,7 @@ fn list_account(ui: &mut Ui, st: &ImportState, target: Option<&Account>) {
 
 /// The balance that the bank states, against the books. Only a check.
 fn balance_check(ui: &mut Ui, st: &ImportState) {
-    let Some((stated, on)) = st.table.as_ref().and_then(|t| t.stated_balance()) else { return };
+    let Some((stated, on)) = st.stated_balance() else { return };
     let books = st.books.map_or_else(|| "—".to_string(), fmt_plain);
     let date = on.map_or_else(|| "—".to_string(), fmt_date);
     let text = trf(
@@ -1528,16 +1569,17 @@ fn likely_row(ui: &mut Ui, l: &LikelyDuplicate, decided: &mut BTreeMap<usize, Ch
 }
 
 /// What a card statement says of itself, against what was read.
-fn statement_summary(ui: &mut Ui, s: &Statement, allow_mismatch: &mut bool) {
+fn statement_title(s: &Statement) -> String {
     let day = |d: Option<chrono::NaiveDate>| d.map_or_else(|| "—".to_string(), fmt_date);
+    trf(
+        "Card statement {cards}: up to {closing}, debited on {debit}",
+        &[("cards", &s.cards.join(", ")), ("closing", &day(s.closing)), ("debit", &day(s.debit_date))],
+    )
+}
+
+fn statement_summary(ui: &mut Ui, s: &Statement, allow_mismatch: &mut bool) {
     ui.add_space(8.0);
-    ui.label(
-        RichText::new(trf(
-            "Card statement {cards}: up to {closing}, debited on {debit}",
-            &[("cards", &s.cards.join(", ")), ("closing", &day(s.closing)), ("debit", &day(s.debit_date))],
-        ))
-        .strong(),
-    );
+    ui.label(RichText::new(statement_title(s)).strong());
     for c in &s.checks {
         let said = c.expected.map_or_else(|| "—".to_string(), fmt_eur);
         let text = trf(

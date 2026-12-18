@@ -619,7 +619,7 @@ yyyy-mm-dd	gg/mm/aaaa
 ⬇ Import a statement into this account…	⬇ Importa un estratto conto in questo conto…
 ⬇ Import a statement	⬇ Importa un estratto conto
 🏷 Category	🏷 Categoria
-📂 Choose file…	📂 Scegli file…
+📂 Choose files…	📂 Scegli i file…
 📂 Open another data file…	📂 Apri un altro archivio…
 📖 Entry…	📖 Registrazione…
 🔍 Search payee, notes, amount…	🔍 Cerca beneficiario, note, importo…
@@ -1491,6 +1491,14 @@ the sheet has too many cells	il foglio ha troppe celle
 {month}: {amount}, projected	{month}: {amount}, previsto
 Balance over time; projected at the end of {month}: {amount}	Saldo nel tempo; previsto a fine {month}: {amount}
 Dashed: the projected balance, from the transactions with a later date and the scheduled ones.	Tratteggiato: il saldo previsto, dai movimenti con data successiva e da quelli pianificati.
+One or more: their transactions are imported in one list	Uno o più: i loro movimenti si importano in un unico elenco
+{n} file chosen	{n} file scelto
+{n} files chosen	{n} file scelti
+Reading the files…	Lettura dei file…
+{file}: {error}	{file}: {error}
+it is not of the same kind as the other files: import it on its own	non è dello stesso tipo degli altri file: importalo da solo
+left out: {why}	escluso: {why}
+In one list: {files}	In un unico elenco: {files}
 File	File
 Edit	Modifica
 View	Visualizza
