@@ -140,6 +140,9 @@ fn what_does_not_add_up_is_not_sound() {
 fn only_the_box_of_the_debit_gives_its_value_date() {
     let s = read(&with(&[("BAR DEL CORSO ESEMPIO ITA", "SERVIZIO VALUTA: 30/10/2026")])).unwrap();
     assert_eq!(s.debit_date, parse_date("2026-12-15"));
+    // Without one in the box, the day the payment is due: not a value date written further down.
+    let s = read(&with(&[("Valuta:", ""), ("Saldo finale:", "Valuta: 30/10/2026")])).unwrap();
+    assert_eq!(s.debit_date, parse_date("2026-12-16"));
 }
 
 #[test]

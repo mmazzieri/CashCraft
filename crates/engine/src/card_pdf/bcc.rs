@@ -10,6 +10,8 @@ use chrono::NaiveDate;
 
 /// Where a list of movements ends: its last balance, or the foot of its page.
 const ENDS: [&str; 2] = ["SALDOATTUALEAVSDEBITO", "IMPOSTADIBOLLOASSOLTA"];
+/// How far below the line of the automatic debit its value date is, in points.
+const BOX: f64 = 25.0;
 /// How the payment of the statement before is written in the list.
 const PAYMENT: &str = "ADDEBITOINCC";
 
@@ -50,13 +52,18 @@ fn closing(page: &Page) -> Option<NaiveDate> {
     })
 }
 
+/// "Valuta: 15/12/2026".
+fn value_date(line: &Line) -> Option<NaiveDate> {
+    let (_, next) = find_label(&line.words, "VALUTA")?;
+    line.words.get(next..)?.iter().find_map(|w| day(&w.text))
+}
+
 /// The day the bank is debited: the value date of the debit, else the day the payment is due.
 fn debit_date(pages: &[Page]) -> Option<NaiveDate> {
-    // Only in the box of the automatic debit, below the list: a description may say "valuta" too.
-    let lines = pages.iter().flatten().skip_while(|l| !has(l, "ALLADDEBITOAUTOMATICO"));
-    let value = lines.into_iter().find_map(|l| {
-        let (_, next) = find_label(&l.words, "VALUTA")?;
-        l.words.get(next..)?.iter().find_map(|w| day(&w.text))
+    // Only in the box of the automatic debit, just below its line: other text may say "valuta" too.
+    let value = pages.iter().find_map(|page| {
+        let top = page.iter().find(|l| has(l, "ALLADDEBITOAUTOMATICO"))?.y;
+        page.iter().filter(|l| l.y > top - 2.0 && l.y < top + BOX).find_map(value_date)
     });
     value.or_else(|| {
         let page = pages.first()?;
