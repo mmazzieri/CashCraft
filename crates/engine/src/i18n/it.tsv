@@ -1494,10 +1494,11 @@ the sheet has too many cells	il foglio ha troppe celle
 {month}: {amount}, projected	{month}: {amount}, previsto
 Balance over time; projected at the end of {month}: {amount}	Saldo nel tempo; previsto a fine {month}: {amount}
 Dashed: the projected balance, from the transactions with a later date and the scheduled ones.	Tratteggiato: il saldo previsto, dai movimenti con data successiva e da quelli pianificati.
-One or more: they are imported one after the other	Uno o più: si importano uno dopo l'altro
-{more}; the next one is {name}	{more}; il prossimo è {name}
-{n} more file after this one	dopo questo, ancora {n} file
-{n} more files after this one	dopo questo, ancora {n} file
-Skip this file	Salta questo file
-Nothing of it is imported	Non se ne importa nulla
-Import the next file	Importa il file successivo
+One or more: their transactions are imported in one list	Uno o più: i loro movimenti si importano in un unico elenco
+{n} file chosen	{n} file scelto
+{n} files chosen	{n} file scelti
+Reading the files…	Lettura dei file…
+{file}: {error}	{file}: {error}
+it is not of the same kind as the other files: import it on its own	non è dello stesso tipo degli altri file: importalo da solo
+left out: {why}	escluso: {why}
+In one list: {files}	In un unico elenco: {files}

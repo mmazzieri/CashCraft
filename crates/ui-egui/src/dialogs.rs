@@ -852,7 +852,7 @@ impl App {
         ui.horizontal(|ui| {
             if ui
                 .button(tr("📂 Choose files…"))
-                .on_hover_text(tr("One or more: they are imported one after the other"))
+                .on_hover_text(tr("One or more: their transactions are imported in one list"))
                 .clicked()
                 && let Some(files) = rfd::FileDialog::new()
                     .add_filter(
@@ -871,6 +871,10 @@ impl App {
                     .hint_text(tr("…or paste the path of the file"))
                     .desired_width(440.0),
             );
+            // A path typed by hand is one file.
+            if r.changed() {
+                st.more_files.clear();
+            }
             if ui.button(tr("Analyze")).clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))) {
                 st.load();
             }
@@ -879,38 +883,14 @@ impl App {
             self.card_account(st);
             self.list_account(st);
         }
-        if let Some(next) = st.next_files.first() {
-            let name =
-                next.file_name().map_or_else(|| next.display().to_string(), |n| n.to_string_lossy().into_owned());
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(trf(
-                        "{more}; the next one is {name}",
-                        &[
-                            (
-                                "more",
-                                &trn(
-                                    st.next_files.len(),
-                                    "{n} more file after this one",
-                                    "{n} more files after this one",
-                                ),
-                            ),
-                            ("name", &name),
-                        ],
-                    ))
-                    .color(pal().muted),
-                );
-                if st.result.is_none()
-                    && ui.button(tr("Skip this file")).on_hover_text(tr("Nothing of it is imported")).clicked()
-                {
-                    st.next_file();
-                }
-            });
+        if !st.more_files.is_empty() {
+            let text = trn(st.more_files.len() + 1, "{n} file chosen", "{n} files chosen");
+            ui.label(RichText::new(text).color(pal().muted));
         }
         if st.loading.is_some() {
             ui.horizontal(|ui| {
                 software::spinner(ui);
-                ui.label(tr("Reading the file…"));
+                ui.label(if st.more_files.is_empty() { tr("Reading the file…") } else { tr("Reading the files…") });
                 if ui.button(tr("Stop")).clicked() {
                     st.loading = None;
                 }
@@ -919,6 +899,9 @@ impl App {
         }
         if !st.error.is_empty() {
             ui.label(RichText::new(&st.error).color(pal().red));
+        }
+        for left in &st.left_out {
+            ui.label(RichText::new(format!("⚠ {}", trf("left out: {why}", &[("why", left)]))).color(pal().amber));
         }
         if let Some(res) = &st.result {
             ui.add_space(10.0);
@@ -947,9 +930,6 @@ impl App {
             self.maybe_transfers(ui, st);
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                if !st.next_files.is_empty() && primary_button(ui, tr("Import the next file")).clicked() {
-                    st.next_file();
-                }
                 if primary_button(ui, tr("Go to the account")).clicked() {
                     if let Some(a) = st.account {
                         self.view = View::Register(Some(a));
@@ -959,7 +939,7 @@ impl App {
                     keep = false;
                     msg = Some(Ok(String::new()));
                 }
-                if let (Some(a), Some(t)) = (st.account, st.table.as_ref())
+                if let (Some(a), Some(t)) = (st.account, st.table.as_ref().filter(|_| st.others.is_empty()))
                     && ui
                         .button(tr("🔒 Reconcile with this statement"))
                         .on_hover_text(tr("Its balance against the books, line by line"))
@@ -983,12 +963,23 @@ impl App {
         if let Err(e) = st.load_saved(&self.db) {
             st.error = format!("{e:#}");
         }
-        let statement = st.table.as_ref().and_then(|t| t.statement.clone());
-        if let Some(s) = &statement {
+        let statements: Vec<Statement> = st.statements().cloned().collect();
+        let statement = statements.first().cloned();
+        for s in &statements {
             statement_summary(ui, s, &mut st.allow_mismatch);
-        } else if st.table.as_ref().is_some_and(|t| t.ofx.is_some()) {
+        }
+        if !st.others.is_empty() {
+            let names: Vec<String> = std::iter::once(crate::gui::file_name(std::path::Path::new(st.path_text.trim())))
+                .chain(st.others.iter().map(|(p, _)| crate::gui::file_name(p)))
+                .collect();
+            let text = trf("In one list: {files}", &[("files", &names.join(", "))]);
+            ui.label(RichText::new(text).color(pal().muted).size(12.5));
+        }
+        if statement.is_none() && st.table.as_ref().is_some_and(|t| t.ofx.is_some()) {
             ofx_statements(ui, st);
-        } else if let Some(t) = &st.table {
+        } else if statement.is_none()
+            && let Some(t) = &st.table
+        {
             ui.add_space(8.0);
             let comma = st.settings().comma(t);
             ui.label(
@@ -1172,7 +1163,7 @@ impl App {
             if ui.add_enabled(can, btn).clicked() {
                 let r = self.db.atomically(|| -> Result<(i64, ImportResult)> {
                     let acc = st.destination(&self.db, &self.accounts, statement.is_some())?;
-                    let table = st.table.as_ref().ok_or_else(|| anyhow::anyhow!(tr("choose a file")))?;
+                    st.table.as_ref().ok_or_else(|| anyhow::anyhow!(tr("choose a file")))?;
                     let settings = st.settings();
                     let choices = importer::Choices {
                         allow_mismatch: st.allow_mismatch,
@@ -1180,7 +1171,7 @@ impl App {
                         settings: st.convincing.then_some(&settings),
                         sign_confirmed: st.sign_by_hand,
                     };
-                    let res = importer::import_with(&self.db, acc, table, &st.rows, st.skipped, &choices)?;
+                    let res = st.import_all(&self.db, acc, &choices)?;
                     Ok((acc, res))
                 });
                 match r {
@@ -1447,7 +1438,7 @@ fn list_account(ui: &mut Ui, st: &ImportState, target: Option<&Account>) {
 
 /// The balance that the bank states, against the books. Only a check.
 fn balance_check(ui: &mut Ui, st: &ImportState) {
-    let Some((stated, on)) = st.table.as_ref().and_then(|t| t.stated_balance()) else { return };
+    let Some((stated, on)) = st.stated_balance() else { return };
     let books = st.books.map_or_else(|| "—".to_string(), fmt_plain);
     let date = on.map_or_else(|| "—".to_string(), fmt_date);
     let text = trf(

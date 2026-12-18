@@ -484,12 +484,22 @@ impl SchedForm {
     }
 }
 
+/// A file chosen for an import, and what was read of it.
+pub type FileRead = (PathBuf, Result<Table>);
+
 #[derive(Default)]
 pub struct ImportState {
     pub path_text: String,
-    /// Files chosen together with this one, to be read after it, in their order.
-    pub next_files: Vec<PathBuf>,
+    /// Files chosen together with the one in `path_text`, read with it into one list.
+    pub more_files: Vec<PathBuf>,
+    /// The earliest of the files read together: its columns, account and statement lead.
     pub table: Option<Table>,
+    /// The other files read together with `table`, by date: their rows follow its rows in one list.
+    pub others: Vec<(PathBuf, Table)>,
+    /// Where the rows of `table` and of each of `others` end in `rows`.
+    pub ends: Vec<usize>,
+    /// Files chosen together that were left out, and why.
+    pub left_out: Vec<String>,
     pub mapping: Mapping,
     pub invert: bool,
     /// `None`: the separator is found in the file.
@@ -530,7 +540,7 @@ pub struct ImportState {
     /// The user wants a card statement that does not add up.
     pub allow_mismatch: bool,
     pub cards: CardPayments,
-    pub loading: Option<mpsc::Receiver<Result<Table>>>,
+    pub loading: Option<mpsc::Receiver<Vec<FileRead>>>,
     /// A join that would change reconciled transactions, to be asked.
     pub pending: Option<Box<(cashcraft_engine::reconcile::Reconciled, crate::reconcile::Unlock)>>,
 }
@@ -562,45 +572,42 @@ impl CardPayments {
 }
 
 impl ImportState {
-    /// The files chosen: the first is read, the others wait their turn.
+    /// The files chosen: they are read together into one list.
     pub fn choose(&mut self, mut files: Vec<PathBuf>) {
         if files.is_empty() {
             return;
         }
         let first = files.remove(0);
-        self.next_files = files;
+        self.more_files = files;
         self.path_text = first.display().to_string();
         self.load();
     }
-    /// Leaves this file for the next one chosen with it; whether there was one.
-    pub fn next_file(&mut self) -> bool {
-        if self.next_files.is_empty() {
-            return false;
-        }
-        let first = self.next_files.remove(0);
-        // The account found from a statement or list is for that file: the next one finds its own.
-        if self.table.as_ref().is_some_and(|t| t.statement.is_some() || t.list.is_some()) {
-            self.account = None;
-            self.new_account.clear();
-        }
-        self.path_text = first.display().to_string();
-        self.load();
-        true
-    }
-    /// Reads the file beside the window, which goes on drawing.
+    /// Reads the files beside the window, which goes on drawing.
     pub fn load(&mut self) {
         self.error.clear();
         self.result = None;
         self.table = None;
+        self.others.clear();
+        self.left_out.clear();
         self.rows.clear();
         self.allow_mismatch = false;
         self.reparse();
-        let path = PathBuf::from(self.path_text.trim());
+        let paths: Vec<PathBuf> =
+            std::iter::once(PathBuf::from(self.path_text.trim())).chain(self.more_files.iter().cloned()).collect();
         let language = lang();
         let (send, receive) = mpsc::channel();
         std::thread::spawn(move || {
+            let read = i18n::with_lang(language, || {
+                paths
+                    .into_iter()
+                    .map(|p| {
+                        let t = importer::load(&p);
+                        (p, t)
+                    })
+                    .collect::<Vec<_>>()
+            });
             // Nobody may be waiting any more.
-            let _ = send.send(i18n::with_lang(language, || importer::load(&path)));
+            let _ = send.send(read);
         });
         self.loading = Some(receive);
     }
@@ -610,26 +617,92 @@ impl ImportState {
         let read = match receive.try_recv() {
             Err(mpsc::TryRecvError::Empty) => return false,
             Ok(read) => read,
-            Err(e) => Err(e.into()),
+            Err(e) => vec![(PathBuf::from(self.path_text.trim()), Err(e.into()))],
         };
         self.loading = None;
-        match read {
-            Ok(t) => {
-                self.use_settings(Settings::detected(&t), None);
-                self.loaded = self.settings();
-                self.loaded_for = None;
-                self.sign_by_hand = false;
-                self.broken = None;
-                self.table = Some(t);
-                self.reparse();
+        let several = read.len() > 1;
+        let mut tables = Vec::new();
+        let mut errors = Vec::new();
+        for (path, t) in read {
+            match t {
+                Ok(t) => tables.push((path, t)),
+                Err(e) if several => {
+                    errors.push(trf("{file}: {error}", &[("file", &file_name(&path)), ("error", &format!("{e:#}"))]))
+                }
+                Err(e) => errors.push(format!("{e:#}")),
             }
-            Err(e) => self.error = format!("{e:#}"),
         }
+        // The files of the kind that most of them share are read together, in the order of their first day, so that
+        // the list reads as the time went; the others are left out.
+        let fitting = |t: &Table| tables.iter().filter(|(_, o)| importer::fit_together(t, o)).count();
+        let lead = (0..tables.len()).rev().max_by_key(|i| tables.get(*i).map_or(0, |(_, t)| fitting(t))).unwrap_or(0);
+        let Some((_, lead_table)) = tables.get(lead) else {
+            self.error = errors.join("\n");
+            return true;
+        };
+        let fits: Vec<bool> =
+            tables.iter().enumerate().map(|(i, (_, t))| i == lead || importer::fit_together(lead_table, t)).collect();
+        let (mut together, apart): (Vec<_>, Vec<_>) = tables.into_iter().zip(fits).partition(|(_, fits)| *fits);
+        for ((path, _), _) in apart {
+            let why = tr("it is not of the same kind as the other files: import it on its own");
+            errors.push(trf("{file}: {error}", &[("file", &file_name(&path)), ("error", &why)]));
+        }
+        let first_day = |t: &Table| importer::read_rows(t, &Settings::detected(t)).rows.iter().map(|r| r.date).min();
+        together.sort_by_cached_key(|((_, t), _)| first_day(t));
+        let mut together = together.into_iter().map(|(part, _)| part);
+        let Some((path, first)) = together.next() else { return true };
+        self.others = together.collect();
+        self.path_text = path.display().to_string();
+        self.left_out = errors;
+        self.use_settings(Settings::detected(&first), None);
+        self.loaded = self.settings();
+        self.loaded_for = None;
+        self.sign_by_hand = false;
+        self.broken = None;
+        self.table = Some(first);
+        self.reparse();
         true
     }
+    /// Imports the rows of each file read together, all or nothing: each with its own statement and what the user
+    /// said of its rows.
+    pub fn import_all(&self, db: &Db, account: i64, choices: &importer::Choices) -> Result<ImportResult> {
+        let mut out = ImportResult::default();
+        let mut start = 0;
+        for (i, (t, end)) in self.tables().zip(self.ends.iter().copied()).enumerate() {
+            let rows = self.rows.get(start..end).unwrap_or_default();
+            let each = choices.likely.each.range(start..end).map(|(k, c)| (k - start, *c)).collect();
+            let likely = Decision { each, ..choices.likely.clone() };
+            let part = importer::Choices { likely, ..choices.clone() };
+            let skipped = if i == 0 { self.skipped } else { 0 };
+            let res = importer::import_with(db, account, t, rows, skipped, &part)?;
+            out.read += res.read;
+            out.added += res.added;
+            out.duplicates += res.duplicates;
+            out.skipped += res.skipped;
+            out.same += res.same;
+            out.categorized += res.categorized;
+            out.deletions.extend(res.deletions);
+            out.broken_rules.extend(res.broken_rules);
+            out.adopted.extend(res.adopted);
+            out.maybe_transfers.extend(res.maybe_transfers);
+            start = end;
+        }
+        Ok(out)
+    }
+    /// The files read, the earliest first.
+    pub fn tables(&self) -> impl Iterator<Item = &Table> {
+        self.table.iter().chain(self.others.iter().map(|(_, t)| t))
+    }
+    /// The card statements of the files read.
+    pub fn statements(&self) -> impl Iterator<Item = &importer::Statement> {
+        self.tables().filter_map(|t| t.statement.as_ref())
+    }
+    /// The balance that the latest file states, and its day.
+    pub fn stated_balance(&self) -> Option<(Cents, Option<NaiveDate>)> {
+        self.tables().last().and_then(|t| t.stated_balance())
+    }
     pub fn can_import(&self) -> bool {
-        let statement = self.table.as_ref().and_then(|t| t.statement.as_ref());
-        statement.is_none_or(|s| s.is_sound() || (s.is_identified() && self.allow_mismatch))
+        self.statements().all(|s| s.is_sound() || (s.is_identified() && self.allow_mismatch))
             && !self.rows.is_empty()
             && self.broken.is_none()
             && (self.sign_by_hand || !self.signs_contradict())
@@ -637,12 +710,20 @@ impl ImportState {
             && (self.account.is_some() || !self.new_account.trim().is_empty())
     }
     pub fn reparse(&mut self) {
-        if let Some(t) = &self.table {
-            let read = importer::read_rows(t, &self.settings());
-            self.convincing = read.is_convincing();
-            self.rows = read.rows;
-            self.skipped = read.skipped;
-            self.problems = read.problems;
+        if self.table.is_some() {
+            let settings = self.settings();
+            let (mut rows, mut skipped, mut problems, mut convincing, mut ends) =
+                (Vec::new(), 0, Vec::new(), true, Vec::new());
+            for t in self.tables() {
+                let read = importer::read_rows(t, &settings);
+                convincing &= read.is_convincing();
+                rows.extend(read.rows);
+                skipped += read.skipped;
+                problems.extend(read.problems);
+                ends.push(rows.len());
+            }
+            (self.rows, self.skipped, self.problems, self.convincing, self.ends) =
+                (rows, skipped, problems, convincing, ends);
         }
         self.likely.clear();
         self.deletions.clear();
@@ -790,13 +871,18 @@ impl ImportState {
         db.add_account(self.new_account.trim(), kind, currency, opening, iban)
     }
     pub fn read_balance(&mut self, db: &Db) -> Result<()> {
-        let stated = self.table.as_ref().and_then(|t| t.stated_balance());
+        let stated = self.stated_balance();
         self.books = match (self.target(), stated) {
             (Some(a), Some((_, Some(d)))) => Some(db.balance_on(a, d)?),
             _ => None,
         };
         Ok(())
     }
+}
+
+/// The name of a file without its folder.
+pub(crate) fn file_name(path: &std::path::Path) -> String {
+    path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
 pub enum Dialog {

@@ -193,6 +193,27 @@ pub struct Table {
     pub list: Option<crate::bank_pdf::Movements>,
 }
 
+/// Whether two files can be read together as one list: card statements, lists of movements of the same account,
+/// OFX files with one statement each of the same account, or files with the same columns.
+pub fn fit_together(a: &Table, b: &Table) -> bool {
+    if a.statement.is_some() || b.statement.is_some() {
+        return a.statement.is_some() && b.statement.is_some();
+    }
+    if a.ofx.is_some() || b.ofx.is_some() {
+        let (Some(x), Some(y)) =
+            (a.ofx.as_ref().and_then(|o| o.statement()), b.ofx.as_ref().and_then(|o| o.statement()))
+        else {
+            return false;
+        };
+        return x.kind == y.kind && x.currency == y.currency && x.account_label() == y.account_label();
+    }
+    match (&a.list, &b.list) {
+        (Some(x), Some(y)) => x.iban == y.iban,
+        (None, None) => a.format() == b.format() && a.headers == b.headers && a.delimiter == b.delimiter,
+        _ => false,
+    }
+}
+
 impl Table {
     /// The balance that the file states, and its day: that of an OFX statement, or the closing balance of a list
     /// of movements in PDF.
