@@ -429,7 +429,13 @@ impl App {
                     });
                 }
                 Dialog::Import(st) => {
-                    let (k, m) = self.import_dialog(ui, st, &accounts);
+                    // Many files make a long window: it scrolls within the screen.
+                    let room = ui.ctx().content_rect().height() - 80.0;
+                    let (k, m) = egui::ScrollArea::vertical()
+                        .id_salt("import_dialog")
+                        .max_height(room.max(200.0))
+                        .show(ui, |ui| self.import_dialog(ui, st, &accounts))
+                        .inner;
                     keep = k;
                     if m.is_some() {
                         message = m;
@@ -965,8 +971,16 @@ impl App {
         }
         let statements: Vec<Statement> = st.statements().cloned().collect();
         let statement = statements.first().cloned();
-        for s in &statements {
-            statement_summary(ui, s, &mut st.allow_mismatch);
+        if let [one] = statements.as_slice() {
+            statement_summary(ui, one, &mut st.allow_mismatch);
+        }
+        // Several statements: a line each, opened when it does not add up.
+        for (i, s) in statements.iter().enumerate().filter(|_| statements.len() > 1) {
+            let mark = if s.is_sound() { "✔" } else { "✖" };
+            let title = format!("{mark} {}", statement_title(s));
+            egui::CollapsingHeader::new(title).id_salt(("statement", i)).default_open(!s.is_sound()).show(ui, |ui| {
+                statement_summary(ui, s, &mut st.allow_mismatch);
+            });
         }
         if !st.others.is_empty() {
             let names: Vec<String> = std::iter::once(crate::gui::file_name(std::path::Path::new(st.path_text.trim())))
@@ -1552,16 +1566,17 @@ fn likely_row(ui: &mut Ui, l: &LikelyDuplicate, decided: &mut BTreeMap<usize, Ch
 }
 
 /// What a card statement says of itself, against what was read.
-fn statement_summary(ui: &mut Ui, s: &Statement, allow_mismatch: &mut bool) {
+fn statement_title(s: &Statement) -> String {
     let day = |d: Option<chrono::NaiveDate>| d.map_or_else(|| "—".to_string(), fmt_date);
+    trf(
+        "Card statement {cards}: up to {closing}, debited on {debit}",
+        &[("cards", &s.cards.join(", ")), ("closing", &day(s.closing)), ("debit", &day(s.debit_date))],
+    )
+}
+
+fn statement_summary(ui: &mut Ui, s: &Statement, allow_mismatch: &mut bool) {
     ui.add_space(8.0);
-    ui.label(
-        RichText::new(trf(
-            "Card statement {cards}: up to {closing}, debited on {debit}",
-            &[("cards", &s.cards.join(", ")), ("closing", &day(s.closing)), ("debit", &day(s.debit_date))],
-        ))
-        .strong(),
-    );
+    ui.label(RichText::new(statement_title(s)).strong());
     for c in &s.checks {
         let said = c.expected.map_or_else(|| "—".to_string(), fmt_eur);
         let text = trf(
