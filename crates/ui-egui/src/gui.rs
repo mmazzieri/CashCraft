@@ -578,6 +578,11 @@ impl ImportState {
             return false;
         }
         let first = self.next_files.remove(0);
+        // The account found from a statement or list is for that file: the next one finds its own.
+        if self.table.as_ref().is_some_and(|t| t.statement.is_some() || t.list.is_some()) {
+            self.account = None;
+            self.new_account.clear();
+        }
         self.path_text = first.display().to_string();
         self.load();
         true

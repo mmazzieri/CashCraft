@@ -52,8 +52,9 @@ fn closing(page: &Page) -> Option<NaiveDate> {
 
 /// The day the bank is debited: the value date of the debit, else the day the payment is due.
 fn debit_date(pages: &[Page]) -> Option<NaiveDate> {
-    let lines: Vec<&Line> = pages.iter().flatten().collect();
-    let value = lines.iter().find_map(|l| {
+    // Only in the box of the automatic debit, below the list: a description may say "valuta" too.
+    let lines = pages.iter().flatten().skip_while(|l| !has(l, "ALLADDEBITOAUTOMATICO"));
+    let value = lines.into_iter().find_map(|l| {
         let (_, next) = find_label(&l.words, "VALUTA")?;
         l.words.get(next..)?.iter().find_map(|w| day(&w.text))
     });
@@ -111,11 +112,18 @@ struct Read {
 /// The movements of a page, below the headings of its list.
 fn page_rows(page: &Page, read: &mut Read) {
     let Some(top) = page.iter().find(|l| heading(l)) else { return };
-    let (Some(description), Some(amount)) = (x_of(top, "DESCRIZIONE"), x_of(top, "IMPORTO")) else { return };
+    let (Some(registered), Some(description), Some(amount)) =
+        (x_of(top, "DATAREGISTR"), x_of(top, "DESCRIZIONE"), x_of(top, "IMPORTO"))
+    else {
+        return;
+    };
     let lines: Vec<&Line> =
         page.iter().filter(|l| l.y > top.y + 2.0).take_while(|l| !ENDS.iter().any(|e| has(l, e))).collect();
     let euro = |l: &Line| amounts(&l.words).into_iter().rfind(|(w, _)| w.x1 > amount).map(|(w, v)| (w.x0, v));
-    let date = |l: &Line| l.words.first().filter(|w| w.x0 < description - 6.0).and_then(|w| day(&w.text));
+    // The day of the purchase, in its own column: a row whose first date is that of its registration is not read.
+    let date = |l: &Line| {
+        l.words.first().filter(|w| w.x0 < description - 6.0).map(|w| day(&w.text).filter(|_| w.x0 < registered))
+    };
     let mut anchors: Vec<(usize, NaiveDate, f64, Cents)> = Vec::new();
     let mut loose = Vec::new();
     for (i, l) in lines.iter().enumerate() {
@@ -132,9 +140,9 @@ fn page_rows(page: &Page, read: &mut Read) {
             continue;
         }
         match (date(l), euro(l)) {
-            (Some(d), Some((x, v))) => anchors.push((i, d, x, v)),
-            (Some(_), None) => read.unread += 1,
-            (None, _) => loose.push(i),
+            (Some(Some(d)), Some((x, v))) => anchors.push((i, d, x, v)),
+            (Some(_), _) if l.words.first().is_some_and(|w| super::looks_like_day(&w.text)) => read.unread += 1,
+            _ => loose.push(i),
         }
     }
     let y = |i: usize| lines.get(i).map_or(0.0, |l| l.y);

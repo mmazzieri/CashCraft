@@ -136,6 +136,18 @@ fn what_does_not_add_up_is_not_sound() {
     assert!(s.unread > 0 && !s.is_sound());
 }
 
+#[test]
+fn only_the_box_of_the_debit_gives_its_value_date() {
+    let s = read(&with(&[("BAR DEL CORSO ESEMPIO ITA", "SERVIZIO VALUTA: 30/10/2026")])).unwrap();
+    assert_eq!(s.debit_date, parse_date("2026-12-15"));
+}
+
+#[test]
+fn a_row_without_the_day_of_its_purchase_is_not_read() {
+    let s = read(&with(&[("30/10/2026", "")])).unwrap();
+    assert!(s.unread > 0 && !s.is_sound());
+}
+
 /// Words lost, repeated or changed into others: an answer, never a panic.
 #[test]
 fn damaged_text_never_panics() {
