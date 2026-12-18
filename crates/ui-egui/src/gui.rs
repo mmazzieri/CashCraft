@@ -888,13 +888,15 @@ pub struct App {
     shot_done: Arc<AtomicBool>,
     /// New versions: `None` until the first frame of a window on a file, and in a picture.
     pub updates: Option<crate::updates::Updates>,
+    /// Options or About, opened from the menu bar.
+    pub menu_window: Option<crate::menu::MenuWindow>,
 }
 
 // ------------------------------------------------------------------ avvio
 
 /// "CashCraft 0.3.0 (abc1234)": the version and the commit it was built from, so that a build
 /// from `main` can be told from another; the version alone when the commit is unknown.
-fn window_title() -> String {
+pub(crate) fn window_title() -> String {
     let version = env!("CARGO_PKG_VERSION");
     match env!("CASHCRAFT_COMMIT") {
         "" => format!("CashCraft {version}"),
@@ -1099,6 +1101,7 @@ impl App {
             shot_requested: false,
             shot_done: Arc::new(AtomicBool::new(false)),
             updates: None,
+            menu_window: None,
         };
         app.data_version = app.db.data_version();
         app.reload();
@@ -1127,6 +1130,12 @@ impl App {
                 // Optional file to read, for screenshots.
                 app.open_import(std::env::var_os("CASHCRAFT_START_FILE").map(PathBuf::from));
             }
+            // The windows of the menu bar (#93).
+            app.menu_window = match v.as_str() {
+                "options" | "opzioni" => Some(crate::menu::MenuWindow::Options),
+                "about" | "informazioni" => Some(crate::menu::MenuWindow::About),
+                _ => None,
+            };
             if v == "new" || v == "nuovo" {
                 // The form of a new movement, as a transfer that repeats.
                 app.open_new_tx();
@@ -1531,10 +1540,11 @@ impl eframe::App for App {
         }
 
         // Scorciatoie.
-        if steady {
+        if steady && self.menu_window.is_none() {
             self.file_shortcut(ui);
+            self.menu_shortcuts(ui);
         }
-        if steady && self.dialog.is_none() && self.file.window.is_none() {
+        if steady && self.dialog.is_none() && self.file.window.is_none() && self.menu_window.is_none() {
             if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::N)) {
                 self.open_new_tx();
             }
@@ -1557,6 +1567,7 @@ impl eframe::App for App {
             }
         }
 
+        self.menu_bar(ui);
         self.sidebar(ui);
         self.toolbar(ui);
         self.status_bar(ui);
@@ -1578,6 +1589,7 @@ impl eframe::App for App {
         );
         self.dialogs(&ctx);
         self.file_window(&ctx);
+        self.menu_windows(&ctx);
         self.draw_toast(&ctx);
         self.file_after(ui);
     }

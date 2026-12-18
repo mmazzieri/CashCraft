@@ -343,7 +343,7 @@ impl App {
     }
 
     /// Opens another file beside the window, which goes on drawing.
-    fn open_file(&mut self, path: PathBuf) {
+    pub(crate) fn open_file(&mut self, path: PathBuf) {
         let Some(home) = self.file.home.clone() else { return };
         self.file.old = None;
         self.load(move || {
@@ -435,34 +435,6 @@ impl App {
             if !others.is_empty() {
                 small(ui, trf("Also open on {computer}", &[("computer", &others)]), pal().amber);
             }
-        }
-    }
-
-    /// The data file in the sidebar: its name, and the window that opens another one or keeps it in a synced
-    /// folder. Bottom-up, so drawn above the updates.
-    pub(crate) fn file_setting(&mut self, ui: &mut Ui) {
-        if self.file.home.is_none() {
-            return;
-        }
-        let path = match (&self.file.shared, &self.db.path) {
-            (Some(s), _) => s.path().to_path_buf(),
-            (None, Some(p)) => p.clone(),
-            (None, None) => self.file.path.clone(),
-        };
-        let name = match (&self.file.shared, &self.db.path) {
-            (None, None) => tr("trial data in memory").to_string(),
-            _ => path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-        };
-        let mut open = false;
-        ui.horizontal(|ui| {
-            crate::views::setting_label(ui, tr("Data file"));
-            let text = format!("🗁 {}", tail(&name, 18));
-            let keys = if cfg!(target_os = "macos") { "⌘O" } else { "Ctrl+O" };
-            let hover = format!("{}\n{} ({keys})", path.display(), tr("Open another file, synced folders…"));
-            open = ui.button(text).on_hover_text(hover).clicked();
-        });
-        if open && !self.editing() {
-            self.open_file_window();
         }
     }
 

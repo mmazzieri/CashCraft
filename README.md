@@ -86,7 +86,7 @@
   versions are kept. Click the path at the bottom of the window. See [docs/data-file.md](docs/data-file.md).
 
 The interface and the command line are in English and Italian: CashCraft follows the system,
-and **System / English / Italiano** at the bottom of the sidebar chooses another language for the
+and **Language** in **File › Options** (Ctrl+, or ⌘,) chooses another language for the
 data file. `CASHCRAFT_LANG=en` or `it` wins over both. Categories, rules and sample data of a new
 file are created in the language in use and are not translated afterwards. Amounts and dates are
 shown as `1.234,56 €` and dd/mm/yyyy in Italian, `€1,234.56` and yyyy-mm-dd in English; both
