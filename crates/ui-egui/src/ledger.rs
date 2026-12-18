@@ -215,7 +215,10 @@ impl App {
         let mut changed = false;
         let mut wanted: Option<Wanted> = None;
         ui.horizontal(|ui| {
-            if primary_button(ui, tr("+ Entry")).on_hover_text(tr("New entry in the ledger (⌘J)")).clicked() {
+            if primary_button(ui, tr("+ Entry"))
+                .on_hover_text(crate::gui::keys(tr("New entry in the ledger (⌘J)")))
+                .clicked()
+            {
                 self.open_entry();
             }
             if ui.button(tr("+ Account in the chart")).clicked() {

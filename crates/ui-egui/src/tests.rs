@@ -1709,7 +1709,7 @@ fn a_rule_made_from_a_transaction_is_applied_when_saved() {
     }
 }
 
-/// The list of the sidebar scrolls above the settings at its foot and never under them, from the first frame and
+/// The list of the sidebar scrolls above the net worth at its foot and never under it, from the first frame and
 /// whatever the height of the window (#79).
 #[test]
 fn the_sidebar_list_ends_above_the_settings() {
@@ -1719,10 +1719,6 @@ fn the_sidebar_list_ends_above_the_settings() {
             db.add_account(&format!("Account {i}"), AccountKind::Bank, "EUR", 0, "").unwrap();
         }
         let mut app = App::new(db, None);
-        let dir = std::env::temp_dir().join(format!("cashcraft-sidebar-{}", std::process::id()));
-        // The data file and the choice of updates add their rows to the foot, as in the program.
-        app.file.home = Some(cashcraft_engine::store::Home { dir: dir.clone(), computer: "test".into() });
-        app.updates = Some(crate::updates::Updates::new(dir.clone()));
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         for (frame, height) in [560.0, 560.0, 420.0, 900.0, 380.0].into_iter().enumerate() {
@@ -1739,13 +1735,10 @@ fn the_sidebar_list_ends_above_the_settings() {
                 .max_by(|a, b| a.height().total_cmp(&b.height()))
                 .unwrap();
             let nodes = out.platform_output.accesskit_update.as_ref().map(|u| u.nodes.clone()).unwrap_or_default();
-            // The foot: its choices, the data file's button and the one that checks for updates.
+            // The foot: the net worth, its name above its amount.
             let foot = nodes
                 .iter()
-                .filter(|(_, n)| {
-                    n.role() == egui::accesskit::Role::ComboBox
-                        || n.label().is_some_and(|l| l.contains("Check now") || l.starts_with('🗁'))
-                })
+                .filter(|(_, n)| [n.label(), n.value()].into_iter().flatten().any(|l| l.contains("NET WORTH")))
                 .filter_map(|(_, n)| n.bounds())
                 .map(|b| b.y0 as f32)
                 .min_by(f32::total_cmp)
@@ -1756,6 +1749,49 @@ fn the_sidebar_list_ends_above_the_settings() {
                 list.bottom()
             );
         }
+    });
+}
+
+/// Language, theme and updates are in Options, opened from the menu or with Ctrl/⌘+, and not at the foot of the
+/// sidebar any more; a form being filled keeps the shortcut from opening it on top (#93).
+#[test]
+fn options_hold_the_settings_the_sidebar_held() {
+    with_lang(Lang::En, || {
+        let mut app = App::new(Db::open_in_memory().unwrap(), None);
+        let dir = std::env::temp_dir().join(format!("cashcraft-options-{}", std::process::id()));
+        app.updates = Some(crate::updates::Updates::new(dir.clone()));
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let mut frame = |app: &mut App, events: Vec<egui::Event>| {
+            time += 0.5;
+            let screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0)));
+            let input = egui::RawInput { events, screen_rect, time: Some(time), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                app.menu_shortcuts(ui);
+                app.menu_bar(ui);
+                app.sidebar(ui);
+                app.menu_windows(&ui.ctx().clone());
+            });
+            out.textures_delta.clear();
+            let nodes = out.platform_output.accesskit_update.map(|u| u.nodes).unwrap_or_default();
+            nodes.iter().filter(|(_, n)| n.role() == egui::accesskit::Role::ComboBox).count()
+        };
+        let options = |pressed| egui::Event::Key {
+            key: egui::Key::Comma,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        };
+        assert_eq!(frame(&mut app, Vec::new()), 0, "the sidebar has no choices of its own");
+        app.open_new_account();
+        frame(&mut app, vec![options(true), options(false)]);
+        assert!(app.menu_window.is_none(), "a form being filled stays alone");
+        app.dialog = None;
+        frame(&mut app, vec![options(true), options(false)]);
+        assert_eq!(app.menu_window, Some(crate::menu::MenuWindow::Options));
+        assert_eq!(frame(&mut app, Vec::new()), 3, "language, theme and updates");
         let _ = std::fs::remove_dir_all(dir);
     });
 }
@@ -1852,4 +1888,74 @@ fn the_balance_chart_goes_on_with_the_months_ahead() {
         assert!(matches!(app.balances_ahead, Some((_, Err(_)))));
         app.db.conn.execute_batch("ALTER TABLE gone RENAME TO scheduled_items").unwrap();
     });
+}
+
+/// Every page of the help is there in both languages, with the same sections, so that the Italian and the English
+/// help do not drift apart (#97).
+#[test]
+fn the_help_has_every_page_in_both_languages() {
+    use crate::help::Topic;
+    for t in Topic::ALL {
+        let sections = |l| t.page(l).lines().filter(|x| x.starts_with("## ")).count();
+        for l in [Lang::En, Lang::It] {
+            assert!(t.page(l).starts_with("# "), "{t:?} in {l:?} starts with its title");
+            assert!(t.page(l).lines().count() > 3, "{t:?} in {l:?} says something");
+        }
+        assert_eq!(sections(Lang::En), sections(Lang::It), "{t:?} has the same sections in both languages");
+        assert_ne!(t.title(Lang::En), t.title(Lang::It), "{t:?} is translated");
+        // Keys are written once, as on Windows and Linux, and shown as the Mac writes them only there.
+        for l in [Lang::En, Lang::It] {
+            let page = t.page(l);
+            assert!(!page.contains('⌘') && !page.contains("Ctrl/"), "{t:?} in {l:?} names the keys of one computer");
+            assert!(!crate::gui::keys_on(page, true).contains("Ctrl"), "{t:?} in {l:?} shows no Ctrl on the Mac");
+        }
+    }
+}
+
+/// F1 opens the help at the page of the view on screen, and the page can be changed (#97).
+#[test]
+fn f1_opens_the_help_of_the_view_on_screen() {
+    with_lang(Lang::En, || {
+        let db = Db::open_in_memory().unwrap();
+        let a = db.add_account("Bank", AccountKind::Bank, "EUR", 0, "").unwrap();
+        let mut app = App::new(db, None);
+        app.view = View::Reconcile(a);
+        let ctx = egui::Context::default();
+        let mut time = 0.0;
+        let mut frame = |app: &mut App, events: Vec<egui::Event>| {
+            time += 0.5;
+            let screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0)));
+            let input = egui::RawInput { events, screen_rect, time: Some(time), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                app.menu_shortcuts(ui);
+                app.menu_bar(ui);
+                app.menu_windows(&ui.ctx().clone());
+            });
+            out.textures_delta.clear();
+        };
+        let f1 = |pressed| egui::Event::Key {
+            key: egui::Key::F1,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&mut app, vec![f1(true), f1(false)]);
+        assert_eq!(app.menu_window, Some(crate::menu::MenuWindow::Help(crate::help::Topic::Reconcile)));
+        // The page drawn has its headings and items, and a second F1 leaves it where it is.
+        frame(&mut app, vec![f1(true), f1(false)]);
+        assert_eq!(app.menu_window, Some(crate::menu::MenuWindow::Help(crate::help::Topic::Reconcile)));
+    });
+}
+
+/// Keys are named as the computer writes them, whichever way the text was written: Ctrl on Windows and Linux, ⌘ on
+/// the Mac, never the other one (#97).
+#[test]
+fn keys_are_named_as_this_computer_names_them() {
+    use crate::gui::keys_on;
+    for text in ["New transaction (⌘N)", "· ⌘ Enter: finish", "(Ctrl+R)", "Ctrl+Z and ⌘E"] {
+        assert!(!keys_on(text, false).contains('⌘'), "{text} on Windows and Linux");
+        assert!(!keys_on(text, true).contains("Ctrl"), "{text} on the Mac");
+    }
+    assert_eq!(keys_on("· ⌘ Enter: finish", false), "· Ctrl+Enter: finish");
 }

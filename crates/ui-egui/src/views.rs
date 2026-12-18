@@ -2,9 +2,9 @@
 //! registro movimenti, report, budget, categorie, regole e pianificati.
 
 use crate::gui::{
-    AccountForm, App, Dialog, LANGUAGES, Period, SchedForm, Theme, View, amount_color, bars_chart, budget_color, card,
-    category_combo, cut, donut, error_text, has_category, hbars, kind_icon, language_name, legend, line_chart, money,
-    nav_item, or_report, pal, palette, primary_button, progress, section_title, small_caps,
+    AccountForm, App, Dialog, Period, SchedForm, View, amount_color, bars_chart, budget_color, card, category_combo,
+    cut, donut, error_text, has_category, hbars, kind_icon, legend, line_chart, money, nav_item, or_report, pal,
+    palette, primary_button, progress, section_title, small_caps,
 };
 use crate::reconcile::Unlock;
 use cashcraft_engine::card_debits::{DEFAULT_DEBIT_DAY, END_OF_MONTH};
@@ -132,21 +132,7 @@ impl App {
                             .add(egui::Button::new(RichText::new(tr("+ New account")).color(pal().accent)).frame(false))
                             .clicked()
                         {
-                            self.dialog = Some(Dialog::Account(AccountForm {
-                                id: None,
-                                name: String::new(),
-                                kind: AccountKind::Bank,
-                                opening: fmt_plain(0),
-                                currency: "EUR".into(),
-                                old_currency: String::new(),
-                                iban: String::new(),
-                                archived: false,
-                                minimum: String::new(),
-                                paid_from: None,
-                                closing_day: END_OF_MONTH,
-                                debit_day: DEFAULT_DEBIT_DAY,
-                                error: String::new(),
-                            }));
+                            self.open_new_account();
                         }
                         ui.add_space(12.0);
                         small_caps(ui, tr("Analysis"));
@@ -184,36 +170,7 @@ impl App {
                     }));
                     small_caps(ui, tr("Net worth"));
                     ui.separator();
-                    let mut chosen = self.language;
-                    let mut theme = self.theme;
-                    // Bottom-up: the language row is drawn first, below the theme row.
-                    ui.horizontal(|ui| {
-                        setting_label(ui, tr("Language"));
-                        egui::ComboBox::from_id_salt("language").selected_text(language_name(chosen)).show_ui(
-                            ui,
-                            |ui| {
-                                for l in LANGUAGES {
-                                    ui.selectable_value(&mut chosen, l, language_name(l));
-                                }
-                            },
-                        );
-                    });
-                    ui.horizontal(|ui| {
-                        setting_label(ui, tr("Theme"));
-                        egui::ComboBox::from_id_salt("theme").selected_text(theme.name()).show_ui(ui, |ui| {
-                            for t in Theme::ALL {
-                                ui.selectable_value(&mut theme, t, t.name());
-                            }
-                        });
-                    });
-                    self.updates_setting(ui);
-                    self.file_setting(ui);
-                    if chosen != self.language {
-                        self.choose_language(ui, chosen);
-                    }
-                    if theme != self.theme {
-                        self.choose_theme(ui, theme);
-                    }
+                    // Language, theme, updates and the data file are in the menu bar (#93).
                     top - ui.min_rect().top()
                 });
                 let used = bottom_used.inner;
@@ -225,6 +182,25 @@ impl App {
                     ui.ctx().request_discard("the foot of the sidebar changed height");
                 }
             });
+    }
+
+    /// The form of a new account, from the sidebar and from the menu.
+    pub fn open_new_account(&mut self) {
+        self.dialog = Some(Dialog::Account(AccountForm {
+            id: None,
+            name: String::new(),
+            kind: AccountKind::Bank,
+            opening: fmt_plain(0),
+            currency: "EUR".into(),
+            old_currency: String::new(),
+            iban: String::new(),
+            archived: false,
+            minimum: String::new(),
+            paid_from: None,
+            closing_day: END_OF_MONTH,
+            debit_day: DEFAULT_DEBIT_DAY,
+            error: String::new(),
+        }));
     }
 
     fn view_title(&self) -> (String, String) {
@@ -302,7 +278,7 @@ impl App {
                         if let View::Register(Some(a)) = self.view
                             && ui
                                 .button(tr("🔒 Reconcile"))
-                                .on_hover_text(tr("Check the account against a bank statement (⌘R)"))
+                                .on_hover_text(crate::gui::keys(tr("Check the account against a bank statement (⌘R)")))
                                 .clicked()
                         {
                             self.go(View::Reconcile(a));
@@ -314,14 +290,16 @@ impl App {
                         }
                         if ui
                             .button(tr("⬇ Import"))
-                            .on_hover_text(tr(
+                            .on_hover_text(crate::gui::keys(tr(
                                 "Import a bank statement (⌘I). You can also drop the file on the window.",
-                            ))
+                            )))
                             .clicked()
                         {
                             self.open_import(None);
                         }
-                        if primary_button(ui, tr("+ Transaction")).on_hover_text(tr("New transaction (⌘N)")).clicked()
+                        if primary_button(ui, tr("+ Transaction"))
+                            .on_hover_text(crate::gui::keys(tr("New transaction (⌘N)")))
+                            .clicked()
                         {
                             self.open_new_tx();
                         }
@@ -1471,7 +1449,9 @@ pub fn turn_button(ui: &mut Ui, t: &Transaction) -> bool {
         _ => tr("🔁 Turn into transfer…"),
     };
     ui.button(text)
-        .on_hover_text(tr("Money moved between two of your accounts is neither income nor an expense (⌘T)."))
+        .on_hover_text(crate::gui::keys(tr(
+            "Money moved between two of your accounts is neither income nor an expense (⌘T).",
+        )))
         .clicked()
 }
 
@@ -1506,7 +1486,7 @@ pub(crate) fn setting_label(ui: &mut Ui, text: &str) {
 }
 
 /// The icon drawn at the top of the sidebar, made once and kept by the context.
-fn app_logo(ctx: &egui::Context) -> egui::TextureHandle {
+pub(crate) fn app_logo(ctx: &egui::Context) -> egui::TextureHandle {
     let id = egui::Id::unique("cashcraft_app_logo");
     if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
         return t;
