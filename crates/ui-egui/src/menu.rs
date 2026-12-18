@@ -11,11 +11,14 @@ use egui::{Id, Key, KeyboardShortcut, Modifiers, RichText, Ui, Vec2};
 pub enum MenuWindow {
     Options,
     About,
+    /// The help, at a page (#97).
+    Help(crate::help::Topic),
 }
 
 const OPEN: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::O);
 const IMPORT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::I);
 const OPTIONS: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Comma);
+const HELP: KeyboardShortcut = KeyboardShortcut::new(Modifiers::NONE, Key::F1);
 const QUIT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::Q);
 const NEW_TX: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::N);
 const NEW_ENTRY: KeyboardShortcut = KeyboardShortcut::new(Modifiers::COMMAND, Key::J);
@@ -159,6 +162,13 @@ impl App {
     }
 
     fn help_menu(&mut self, ui: &mut Ui) {
+        if item(ui, true, tr("📖 CashCraft Help"), Some(HELP)) {
+            self.menu_window = Some(MenuWindow::Help(crate::help::Topic::of_view(self.view)));
+        }
+        if item(ui, true, tr("Keyboard shortcuts"), None) {
+            self.menu_window = Some(MenuWindow::Help(crate::help::Topic::Shortcuts));
+        }
+        ui.separator();
         let checking = self.updates.as_ref().is_none_or(|u| u.checking());
         if item(ui, !checking, tr("⟳ Check for updates now"), None)
             && let Some(u) = self.updates.as_mut()
@@ -171,10 +181,13 @@ impl App {
         }
     }
 
-    /// The shortcuts of the menu that no other place of the window answers: Options and Quit.
+    /// The shortcuts of the menu that no other place of the window answers: Help, Options and Quit.
     pub(crate) fn menu_shortcuts(&mut self, ui: &mut Ui) {
         if self.dialog.is_some() || self.file.window.is_some() || self.menu_window.is_some() {
             return;
+        }
+        if ui.input_mut(|i| i.consume_shortcut(&HELP)) {
+            self.menu_window = Some(MenuWindow::Help(crate::help::Topic::of_view(self.view)));
         }
         if ui.input_mut(|i| i.consume_shortcut(&OPTIONS)) {
             self.menu_window = Some(MenuWindow::Options);
@@ -212,6 +225,12 @@ impl App {
             match window {
                 MenuWindow::Options => self.options(ui),
                 MenuWindow::About => about(ui),
+                MenuWindow::Help(topic) => {
+                    let chosen = crate::help::show(ui, topic);
+                    if chosen != topic {
+                        self.menu_window = Some(MenuWindow::Help(chosen));
+                    }
+                }
             }
             ui.add_space(10.0);
             if primary_button(ui, tr("Close")).clicked() {

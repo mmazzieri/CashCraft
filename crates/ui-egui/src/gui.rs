@@ -1134,6 +1134,7 @@ impl App {
             app.menu_window = match v.as_str() {
                 "options" | "opzioni" => Some(crate::menu::MenuWindow::Options),
                 "about" | "informazioni" => Some(crate::menu::MenuWindow::About),
+                "help" | "guida" => Some(crate::menu::MenuWindow::Help(crate::help::Topic::Start)),
                 _ => None,
             };
             if v == "new" || v == "nuovo" {
