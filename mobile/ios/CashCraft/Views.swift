@@ -2,7 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Two decimals, as amounts are typed in the language in use (Italian or English).
-private func show(_ amount: Decimal) -> String {
+func show(_ amount: Decimal) -> String {
     let f = NumberFormatter()
     f.numberStyle = .decimal
     f.locale = Locale(identifier: (Locale.preferredLanguages.first ?? "en").hasPrefix("it") ? "it_IT" : "en_GB")
@@ -20,9 +20,15 @@ private func today() -> String {
 
 private func blank(_ s: String) -> Bool { s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
+/// What the Files picker is open for.
+private enum Picking {
+    case folder
+    case statements
+}
+
 struct RootView: View {
     @EnvironmentObject var books: Books
-    @State private var picking = false
+    @State private var picking: Picking?
 
     var body: some View {
         Group {
@@ -33,20 +39,41 @@ struct RootView: View {
                     Text("CashCraft").font(.largeTitle)
                     Text("Choose the folder that holds your CashCraft data file, or where to make a new one. Close CashCraft on the computer before using the same file on the phone.")
                         .multilineTextAlignment(.center)
-                    Button("Choose the folder") { picking = true }.buttonStyle(.borderedProminent)
+                    Button("Choose the folder") { picking = .folder }.buttonStyle(.borderedProminent)
                 }
                 .padding(24)
             } else {
                 TabView {
-                    NavigationStack { AccountsView(pick: { picking = true }) }.tabItem { Label("Accounts", systemImage: "building.columns") }
+                    NavigationStack { AccountsView(pick: { picking = .folder }, statements: { picking = .statements }) }.tabItem { Label("Accounts", systemImage: "building.columns") }
                     NavigationStack { MovementsView() }.tabItem { Label("Transactions", systemImage: "list.bullet") }
                     NavigationStack { BudgetView() }.tabItem { Label("Budget", systemImage: "chart.bar") }
                 }
             }
         }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
-            if case .success(let url) = result { books.choose(url) }
+        // One picker for both: two in the same screen do not both open.
+        .fileImporter(
+            isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }),
+            allowedContentTypes: picking == .statements ? statementTypes : [.folder],
+            allowsMultipleSelection: picking == .statements
+        ) { result in
+            let wanted = picking
+            picking = nil
+            guard case .success(let urls) = result else { return }
+            if wanted == .statements {
+                books.receive(urls)
+            } else if let url = urls.first {
+                books.choose(url)
+            }
         }
+        .sheet(isPresented: Binding(get: { !books.incoming.isEmpty }, set: { if !$0 { books.discardAll() } })) {
+            ImportView().environmentObject(books)
+        }
+        .alert(
+            "Statements imported",
+            isPresented: Binding(get: { books.imported != nil }, set: { if !$0 { books.imported = nil } }),
+            actions: { Button("Close") { books.imported = nil } },
+            message: { Text(books.imported ?? "") }
+        )
         .confirmationDialog(
             "Which data file?",
             isPresented: Binding(get: { books.picked != nil }, set: { if !$0 { books.picked = nil } }),
@@ -102,6 +129,7 @@ struct Line: View {
 struct AccountsView: View {
     @EnvironmentObject var books: Books
     let pick: () -> Void
+    let statements: () -> Void
     @State private var adding = false
 
     var body: some View {
@@ -116,6 +144,7 @@ struct AccountsView: View {
             ToolbarItem(placement: .navigationBarLeading) { Button("Open", action: pick) }
             ToolbarItemGroup(placement: .navigationBarTrailing) {
                 if books.busy { ProgressView() }
+                Button(action: statements) { Label("Import statements", systemImage: "square.and.arrow.down") }
                 Button { adding = true } label: { Label("New account", systemImage: "plus") }
             }
         }

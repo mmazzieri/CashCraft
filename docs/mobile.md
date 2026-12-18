@@ -1,6 +1,6 @@
 # The phone apps
 
-`mobile/android` (Kotlin, Jetpack Compose) and `mobile/ios` (SwiftUI) are thin apps on the operations of `cashcraft_engine::ops`. Their first version shows accounts and net worth, lists and searches transactions, adds, edits and deletes them, records transfers, makes accounts, and shows and sets the budget of the month: the monthly limits, or, when the file uses them, the envelopes, with what is to be assigned and the amount assigned to each ([envelopes.md](envelopes.md)). Not yet (issue #19): importing statements, merging two changed files, a lock with the device's biometrics, editing transfers and split transactions, a signed APK in the releases.
+`mobile/android` (Kotlin, Jetpack Compose) and `mobile/ios` (SwiftUI) are thin apps on the operations of `cashcraft_engine::ops`. Their first version shows accounts and net worth, lists and searches transactions, adds, edits and deletes them, records transfers, makes accounts, and shows and sets the budget of the month: the monthly limits, or, when the file uses them, the envelopes, with what is to be assigned and the amount assigned to each ([envelopes.md](envelopes.md)). On the iPhone it also imports bank statements (below). Not yet (issue #19): importing statements on Android, merging two changed files, a lock with the device's biometrics, editing transfers and split transactions, a signed APK in the releases.
 
 ## The data file
 
@@ -27,6 +27,13 @@ New rows get ids that no other phone or computer gives (`Db::open_copy`, see [da
 | `adopt` | `from`, `path` | checks a fetched file and puts it in the place of the copy |
 | `settle` | `path` | ends what a call that stopped left open |
 | `call` | `path`, `tool`, `args` | one of the operations in `ALLOWED`; amounts come out in whole cents |
+| `statement` | `path`, `file`, `tool`, `args` | `preview_csv` or `import_csv` on the statement at `file`, a copy the app made; a `path` in `args` is not used |
+
+## Importing statements (iPhone)
+
+CashCraft is offered in the share sheet and in Files for PDF, CSV, Excel and OFX files, and Import statements on the Accounts screen picks several at once. Each file is copied into the app and read by the engine, as on the desktop: its rows, dates and total, and the account. A list of movements goes into the account with its IBAN, or into a new one made with its IBAN and opening balance; a card statement into the only credit card, if there is one. A trial (`import_csv` with `dry_run`) says how many rows go in and which may be in the books already: the person decides those, then all the files are imported one after the other and the copy is carried as after every change. Nothing is imported while a computer has the file open.
+
+iOS does not let an app start another process, so a PDF is read inside the app, on a thread with its own stack: a PDF that makes the reader fail can stop the app, never the data file, which is a checked copy.
 
 ## Building
 
