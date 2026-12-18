@@ -1660,7 +1660,7 @@ fn a_rule_made_from_a_transaction_is_applied_when_saved() {
     }
 }
 
-/// The list of the sidebar scrolls above the settings at its foot and never under them, from the first frame and
+/// The list of the sidebar scrolls above the net worth at its foot and never under it, from the first frame and
 /// whatever the height of the window (#79).
 #[test]
 fn the_sidebar_list_ends_above_the_settings() {
@@ -1670,10 +1670,6 @@ fn the_sidebar_list_ends_above_the_settings() {
             db.add_account(&format!("Account {i}"), AccountKind::Bank, "EUR", 0, "").unwrap();
         }
         let mut app = App::new(db, None);
-        let dir = std::env::temp_dir().join(format!("cashcraft-sidebar-{}", std::process::id()));
-        // The data file and the choice of updates add their rows to the foot, as in the program.
-        app.file.home = Some(cashcraft_engine::store::Home { dir: dir.clone(), computer: "test".into() });
-        app.updates = Some(crate::updates::Updates::new(dir.clone()));
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         for (frame, height) in [560.0, 560.0, 420.0, 900.0, 380.0].into_iter().enumerate() {
@@ -1690,13 +1686,10 @@ fn the_sidebar_list_ends_above_the_settings() {
                 .max_by(|a, b| a.height().total_cmp(&b.height()))
                 .unwrap();
             let nodes = out.platform_output.accesskit_update.as_ref().map(|u| u.nodes.clone()).unwrap_or_default();
-            // The foot: its choices, the data file's button and the one that checks for updates.
+            // The foot: the net worth, its name above its amount.
             let foot = nodes
                 .iter()
-                .filter(|(_, n)| {
-                    n.role() == egui::accesskit::Role::ComboBox
-                        || n.label().is_some_and(|l| l.contains("Check now") || l.starts_with('🗁'))
-                })
+                .filter(|(_, n)| [n.label(), n.value()].into_iter().flatten().any(|l| l.contains("NET WORTH")))
                 .filter_map(|(_, n)| n.bounds())
                 .map(|b| b.y0 as f32)
                 .min_by(f32::total_cmp)
@@ -1707,6 +1700,49 @@ fn the_sidebar_list_ends_above_the_settings() {
                 list.bottom()
             );
         }
+    });
+}
+
+/// Language, theme and updates are in Options, opened from the menu or with Ctrl/⌘+, and not at the foot of the
+/// sidebar any more; a form being filled keeps the shortcut from opening it on top (#93).
+#[test]
+fn options_hold_the_settings_the_sidebar_held() {
+    with_lang(Lang::En, || {
+        let mut app = App::new(Db::open_in_memory().unwrap(), None);
+        let dir = std::env::temp_dir().join(format!("cashcraft-options-{}", std::process::id()));
+        app.updates = Some(crate::updates::Updates::new(dir.clone()));
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let mut frame = |app: &mut App, events: Vec<egui::Event>| {
+            time += 0.5;
+            let screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0)));
+            let input = egui::RawInput { events, screen_rect, time: Some(time), ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                app.menu_shortcuts(ui);
+                app.menu_bar(ui);
+                app.sidebar(ui);
+                app.menu_windows(&ui.ctx().clone());
+            });
+            out.textures_delta.clear();
+            let nodes = out.platform_output.accesskit_update.map(|u| u.nodes).unwrap_or_default();
+            nodes.iter().filter(|(_, n)| n.role() == egui::accesskit::Role::ComboBox).count()
+        };
+        let options = |pressed| egui::Event::Key {
+            key: egui::Key::Comma,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        };
+        assert_eq!(frame(&mut app, Vec::new()), 0, "the sidebar has no choices of its own");
+        app.open_new_account();
+        frame(&mut app, vec![options(true), options(false)]);
+        assert!(app.menu_window.is_none(), "a form being filled stays alone");
+        app.dialog = None;
+        frame(&mut app, vec![options(true), options(false)]);
+        assert_eq!(app.menu_window, Some(crate::menu::MenuWindow::Options));
+        assert_eq!(frame(&mut app, Vec::new()), 3, "language, theme and updates");
         let _ = std::fs::remove_dir_all(dir);
     });
 }

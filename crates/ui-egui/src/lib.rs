@@ -9,6 +9,7 @@ pub mod gui;
 mod investments;
 mod invoices;
 mod ledger;
+mod menu;
 mod reconcile;
 mod rules;
 mod software;

@@ -4,7 +4,7 @@ CashCraft tells its owner when a new version is out and, when it was installed f
 
 ## What the owner sees
 
-- At the first starts a line above the status bar asks whether CashCraft may check once a day for new versions (at most three starts; nothing is checked before a yes). The sidebar's **Updates** changes it later: *Off*, *Tell me*, or *Install by itself* (only in a copy that can), and its ⟳ button checks once, whatever the choice.
+- At the first starts a line above the status bar asks whether CashCraft may check once a day for new versions (at most three starts; nothing is checked before a yes). **Updates** in **File › Options** (Ctrl+, or ⌘,) changes it later: *Off*, *Tell me*, or *Install by itself* (only in a copy that can), and its ⟳ button, like **Help › Check for updates now**, checks once, whatever the choice.
 - A newer version is said in the status bar, with a link to its page on GitHub.
 - A copy that installs by itself downloads it in the background and checks it (below). The status bar then says **Restart to update**: pressed, the window closes, the new version is installed and started. Not pressed, it is installed when CashCraft closes.
 - Before anything is installed, the data file in use is copied, whole and checked (`Db::copy_into`: SQLite's own backup, `quick_check`, the same rows in every table), into `updates/backups/` of this computer's private folder (`%LOCALAPPDATA%\CashCraft` on Windows, or `CASHCRAFT_PRIVATE`), named `<file>-before-<version>.db`. If that copy cannot be made, nothing is installed.
