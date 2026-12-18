@@ -487,6 +487,8 @@ impl SchedForm {
 #[derive(Default)]
 pub struct ImportState {
     pub path_text: String,
+    /// Files chosen together with this one, to be read after it, in their order.
+    pub next_files: Vec<PathBuf>,
     pub table: Option<Table>,
     pub mapping: Mapping,
     pub invert: bool,
@@ -560,6 +562,26 @@ impl CardPayments {
 }
 
 impl ImportState {
+    /// The files chosen: the first is read, the others wait their turn.
+    pub fn choose(&mut self, mut files: Vec<PathBuf>) {
+        if files.is_empty() {
+            return;
+        }
+        let first = files.remove(0);
+        self.next_files = files;
+        self.path_text = first.display().to_string();
+        self.load();
+    }
+    /// Leaves this file for the next one chosen with it; whether there was one.
+    pub fn next_file(&mut self) -> bool {
+        if self.next_files.is_empty() {
+            return false;
+        }
+        let first = self.next_files.remove(0);
+        self.path_text = first.display().to_string();
+        self.load();
+        true
+    }
     /// Reads the file beside the window, which goes on drawing.
     pub fn load(&mut self) {
         self.error.clear();

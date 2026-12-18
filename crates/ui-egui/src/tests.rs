@@ -446,6 +446,37 @@ fn a_list_of_movements_finds_or_makes_its_account() {
     }
 }
 
+/// Files chosen together are read one after the other, in their order.
+#[test]
+fn files_chosen_together_are_read_in_turn() {
+    use crate::gui::ImportState;
+    let dir = std::env::temp_dir().join(format!("cashcraft-ui-many-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let files: Vec<_> = (1..=2)
+        .map(|n| {
+            let f = dir.join(format!("{n}.csv"));
+            std::fs::write(&f, format!("Data;Descrizione;Importo\n0{n}/02/2026;Bar {n};-1,20\n")).unwrap();
+            f
+        })
+        .collect();
+    let wait = |st: &mut ImportState| {
+        let start = std::time::Instant::now();
+        while !st.poll() {
+            assert!(start.elapsed().as_secs() < 20);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    let mut st = ImportState::default();
+    st.choose(files.clone());
+    wait(&mut st);
+    assert!(st.rows.first().is_some_and(|r| r.payee.contains("Bar 1")) && st.next_files.len() == 1);
+    assert!(st.next_file());
+    wait(&mut st);
+    assert!(st.rows.first().is_some_and(|r| r.payee.contains("Bar 2")) && st.next_files.is_empty());
+    assert!(!st.next_file());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The window goes on while a file is read, and what was not waited for is not shown.
 #[test]
 fn a_file_is_read_beside_the_window() {

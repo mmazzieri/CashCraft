@@ -850,8 +850,11 @@ impl App {
         );
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.button(tr("📂 Choose file…")).clicked()
-                && let Some(p) = rfd::FileDialog::new()
+            if ui
+                .button(tr("📂 Choose files…"))
+                .on_hover_text(tr("One or more: they are imported one after the other"))
+                .clicked()
+                && let Some(files) = rfd::FileDialog::new()
                     .add_filter(
                         "CSV, Excel, OFX, PDF",
                         &[
@@ -859,10 +862,9 @@ impl App {
                             "PDF",
                         ],
                     )
-                    .pick_file()
+                    .pick_files()
             {
-                st.path_text = p.display().to_string();
-                st.load();
+                st.choose(files);
             }
             let r = ui.add(
                 egui::TextEdit::singleline(&mut st.path_text)
@@ -876,6 +878,34 @@ impl App {
         if st.poll() {
             self.card_account(st);
             self.list_account(st);
+        }
+        if let Some(next) = st.next_files.first() {
+            let name =
+                next.file_name().map_or_else(|| next.display().to_string(), |n| n.to_string_lossy().into_owned());
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(trf(
+                        "{more}; the next one is {name}",
+                        &[
+                            (
+                                "more",
+                                &trn(
+                                    st.next_files.len(),
+                                    "{n} more file after this one",
+                                    "{n} more files after this one",
+                                ),
+                            ),
+                            ("name", &name),
+                        ],
+                    ))
+                    .color(pal().muted),
+                );
+                if st.result.is_none()
+                    && ui.button(tr("Skip this file")).on_hover_text(tr("Nothing of it is imported")).clicked()
+                {
+                    st.next_file();
+                }
+            });
         }
         if st.loading.is_some() {
             ui.horizontal(|ui| {
@@ -917,6 +947,9 @@ impl App {
             self.maybe_transfers(ui, st);
             ui.add_space(8.0);
             ui.horizontal(|ui| {
+                if !st.next_files.is_empty() && primary_button(ui, tr("Import the next file")).clicked() {
+                    st.next_file();
+                }
                 if primary_button(ui, tr("Go to the account")).clicked() {
                     if let Some(a) = st.account {
                         self.view = View::Register(Some(a));
