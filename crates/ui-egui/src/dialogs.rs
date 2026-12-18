@@ -430,10 +430,13 @@ impl App {
                 }
                 Dialog::Import(st) => {
                     // Many files make a long window: it scrolls within the screen.
-                    let room = ui.ctx().content_rect().height() - 80.0;
+                    let screen = ui.ctx().content_rect();
+                    let room = (screen.height() - 80.0).max(200.0);
+                    ui.set_min_width((screen.width() - 120.0).clamp(480.0, 900.0));
                     let (k, m) = egui::ScrollArea::vertical()
                         .id_salt("import_dialog")
-                        .max_height(room.max(200.0))
+                        .max_height(room)
+                        .min_scrolled_height(room)
                         .show(ui, |ui| self.import_dialog(ui, st, &accounts))
                         .inner;
                     keep = k;

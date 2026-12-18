@@ -1237,8 +1237,12 @@ impl App {
             };
             app.reload_txs();
             if v == "import" || v == "importa" {
-                // Optional file to read, for screenshots.
-                app.open_import(std::env::var_os("CASHCRAFT_START_FILE").map(PathBuf::from));
+                // Optional files to read, for screenshots: several are separated as in PATH.
+                app.open_import(None);
+                let files = std::env::var_os("CASHCRAFT_START_FILE").map(|v| std::env::split_paths(&v).collect());
+                if let (Some(Dialog::Import(st)), Some(files)) = (&mut app.dialog, files) {
+                    st.choose(files);
+                }
             }
             if v == "new" || v == "nuovo" {
                 // The form of a new movement, as a transfer that repeats.
