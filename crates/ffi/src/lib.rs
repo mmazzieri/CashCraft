@@ -57,7 +57,13 @@ pub enum Request {
     Settle { path: PathBuf },
     /// Runs an operation on the private copy; amounts come out in whole cents.
     Call { path: PathBuf, tool: String, args: Value },
+    /// Reads a statement the app received, `file`, with `preview_csv` or `import_csv` on the private
+    /// copy; the file's path is that one, whatever `args` say.
+    Statement { path: PathBuf, file: PathBuf, tool: String, args: Value },
 }
+
+/// The operations that read a statement, the only file a phone gives by path.
+const STATEMENT: &[&str] = &["preview_csv", "import_csv"];
 
 /// Opens, uses and closes the private copy, as the working copy of a file that several computers
 /// change: new rows get ids that no other phone or computer gives. The last connection that closes leaves no log beside
@@ -158,6 +164,21 @@ fn run(request: Request) -> Result<Value> {
         Request::Call { path, tool, args } => {
             if !ALLOWED.contains(&tool.as_str()) {
                 bail!(trf("unknown operation \"{name}\"", &[("name", &tool)]));
+            }
+            return with_db(&path, |db| ops::call_in_cents(db, &tool, &args));
+        }
+        Request::Statement { path, file, tool, mut args } => {
+            if !STATEMENT.contains(&tool.as_str()) {
+                bail!(trf("unknown operation \"{name}\"", &[("name", &tool)]));
+            }
+            if !file.is_file() || file == path {
+                bail!(tr("the statement could not be read"));
+            }
+            match args.as_object_mut() {
+                Some(a) => {
+                    a.insert("path".into(), json!(file));
+                }
+                None => args = json!({"path": file}),
             }
             return with_db(&path, |db| ops::call_in_cents(db, &tool, &args));
         }

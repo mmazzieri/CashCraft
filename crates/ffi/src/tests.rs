@@ -172,6 +172,14 @@ fn hostile_params_never_panic() {
                 .is_some()
         );
     }
+    let csv = d.file("statement.csv");
+    std::fs::write(&csv, "Date;Amount;Description\n01/02/2026;-1,00;Bakery\n").unwrap();
+    for tool in ["preview_csv", "import_csv", "export_csv", "nothing"] {
+        for v in &values {
+            answer(json!({"op": "statement", "path": f, "file": csv, "tool": tool, "args": v}));
+            answer(json!({"op": "statement", "path": f, "file": v, "tool": tool, "args": {"account": v}}));
+        }
+    }
     for junk in ["", "null", "{}", "{\"op\":\"nothing\"}", "{\"op\":\"settle\",\"path\":\"\"}"] {
         let a: Value = serde_json::from_str(&call(junk)).unwrap();
         assert!(a.get("error").is_some(), "{junk:?}");
@@ -264,4 +272,39 @@ fn the_phone_reads_and_assigns_the_envelopes() {
     assert!(r.get("error").is_some(), "{r}");
     assert!(!beside(&a, "-wal").exists());
     assert_sound(&a);
+}
+
+/// A statement the phone received is read and imported into the private copy, by the path the app gives and by no
+/// other: an operation that writes files, or a path in the arguments, reaches nothing.
+#[test]
+fn the_phone_imports_a_statement_it_received() {
+    let d = Dir::new("statement");
+    let (f, csv) = (d.file("a.db"), d.file("received.csv"));
+    ask(json!({"op": "new", "path": f}));
+    tool(&f, "create_account", json!({"name": "Bank", "kind": "bank"}));
+    std::fs::write(&csv, "Date;Amount;Description\n01/02/2026;-12,50;Bakery\n03/02/2026;100,00;Salary\n").unwrap();
+    let statement = |name: &str, args: Value| {
+        answer(json!({"op": "statement", "path": f, "file": csv, "tool": name, "args": args}))
+    };
+    let preview = statement("preview_csv", json!({"path": "/etc/passwd"}));
+    assert_eq!(preview["ok"]["rows_found"], 2, "{preview}");
+    let trial = statement("import_csv", json!({"account": "Bank", "dry_run": true}));
+    assert!(trial["ok"]["would_import"]["added"].as_i64() > Some(0), "{trial}");
+    assert!(tool(&f, "list_transactions", json!({}))["transactions"].as_array().unwrap().is_empty());
+    let done = statement("import_csv", json!({"account": "Bank"}));
+    let added = done["ok"]["result"]["added"].clone();
+    assert!(added.as_i64() > Some(0), "{done}");
+    let again = statement("import_csv", json!({"account": "Bank"}));
+    assert!(again["ok"]["result"]["added"].as_i64() < added.as_i64(), "{again}");
+    assert!(!beside(&f, "-wal").exists());
+    assert_sound(&f);
+    for refused in [
+        json!({"op": "statement", "path": f, "file": csv, "tool": "export_csv", "args": {"path": d.file("out.csv")}}),
+        json!({"op": "statement", "path": f, "file": f, "tool": "import_csv", "args": {"account": "Bank"}}),
+        json!({"op": "statement", "path": f, "file": d.file("none.csv"), "tool": "preview_csv", "args": {}}),
+        json!({"op": "call", "path": f, "tool": "import_csv", "args": {"path": csv, "account": "Bank"}}),
+    ] {
+        assert!(answer(refused.clone()).get("error").is_some(), "{refused}");
+    }
+    assert!(!d.file("out.csv").exists());
 }
