@@ -197,7 +197,9 @@ pub struct Table {
 /// OFX files with one statement each of the same account, or files with the same columns.
 pub fn fit_together(a: &Table, b: &Table) -> bool {
     if a.statement.is_some() || b.statement.is_some() {
-        return a.statement.is_some() && b.statement.is_some();
+        let (Some(x), Some(y)) = (&a.statement, &b.statement) else { return false };
+        // The same card: statements of other cards go to other accounts.
+        return x.cards.iter().any(|c| y.cards.contains(c));
     }
     if a.ofx.is_some() || b.ofx.is_some() {
         let (Some(x), Some(y)) =
@@ -205,10 +207,16 @@ pub fn fit_together(a: &Table, b: &Table) -> bool {
         else {
             return false;
         };
-        return x.kind == y.kind && x.currency == y.currency && x.account_label() == y.account_label();
+        // The sign is chosen once for the list: a file whose signs contradict its types is imported on its own.
+        return x.kind == y.kind
+            && x.currency == y.currency
+            && x.account == y.account
+            && !x.signs_contradict()
+            && !y.signs_contradict();
     }
     match (&a.list, &b.list) {
-        (Some(x), Some(y)) => x.iban == y.iban,
+        // An account is known by its IBAN: lists without one are imported on their own.
+        (Some(x), Some(y)) => !x.iban.trim().is_empty() && x.iban == y.iban,
         (None, None) => a.format() == b.format() && a.headers == b.headers && a.delimiter == b.delimiter,
         _ => false,
     }
@@ -981,30 +989,51 @@ pub fn import_with(
     skipped: usize,
     choices: &Choices,
 ) -> Result<ImportResult> {
+    import_together(db, account_id, &[t], rows, skipped, choices)
+}
+
+/// [`import_with`] for several files read into one list: each is checked, and its card statement remembered, as
+/// if it came alone; their rows are imported together, as they were compared with the books. All or nothing.
+pub fn import_together(
+    db: &Db,
+    account_id: i64,
+    tables: &[&Table],
+    rows: &[ParsedRow],
+    skipped: usize,
+    choices: &Choices,
+) -> Result<ImportResult> {
+    db.atomically(|| {
+        for t in tables {
+            prepare(db, account_id, t, choices)?;
+        }
+        import_deciding(db, account_id, rows, skipped, &choices.likely)
+    })
+}
+
+/// What a file asks of its account before its rows go in: the same currency, the signs said, a card statement that
+/// adds up and is remembered, the columns remembered for the layout.
+fn prepare(db: &Db, account_id: i64, t: &Table, choices: &Choices) -> Result<()> {
     if let Some(o) = &t.ofx {
         let s = o.statement().ok_or_else(|| choose_statement(o))?;
-        return db.atomically(|| {
-            let (_, currency) = db.money_ledger(account_id)?;
-            if currency != s.currency {
-                bail!(trf(
-                    "the statement is in {statement} and the account is in {account}: nothing was imported",
-                    &[("statement", &s.currency), ("account", &currency)]
-                ));
-            }
-            if s.signs_contradict() && !choices.sign_confirmed {
-                bail!(tr("the signs of the amounts contradict the types of the transactions: say whether to invert them; nothing was imported"));
-            }
-            import_deciding(db, account_id, rows, skipped, &choices.likely)
-        });
+        let (_, currency) = db.money_ledger(account_id)?;
+        if currency != s.currency {
+            bail!(trf(
+                "the statement is in {statement} and the account is in {account}: nothing was imported",
+                &[("statement", &s.currency), ("account", &currency)]
+            ));
+        }
+        if s.signs_contradict() && !choices.sign_confirmed {
+            bail!(tr(
+                "the signs of the amounts contradict the types of the transactions: say whether to invert them; nothing was imported"
+            ));
+        }
+        return Ok(());
     }
     let Some(s) = &t.statement else {
-        return db.atomically(|| {
-            let res = import_deciding(db, account_id, rows, skipped, &choices.likely)?;
-            if let Some(settings) = choices.settings {
-                db.save_layout(t, account_id, settings)?;
-            }
-            Ok(res)
-        });
+        if let Some(settings) = choices.settings {
+            db.save_layout(t, account_id, settings)?;
+        }
+        return Ok(());
     };
     let (Some(closing), true) = (s.closing, s.is_identified()) else {
         bail!(tr("the date or the card number of the statement was not read: nothing was imported"));
@@ -1012,16 +1041,14 @@ pub fn import_with(
     if !s.is_sound() && !choices.allow_mismatch {
         bail!(tr("the rows read do not add up to the totals of the card statement: nothing was imported"));
     }
-    db.atomically(|| {
-        let (_, currency) = db.money_ledger(account_id)?;
-        if currency != "EUR" {
-            bail!(tr("the card statement is in euros and the account is not"));
-        }
-        if let (Some(debit_date), Some(debit)) = (s.debit_date, s.debit) {
-            db.record_card_statement(account_id, closing, debit_date, debit, &s.key(closing))?;
-        }
-        import_deciding(db, account_id, rows, skipped, &choices.likely)
-    })
+    let (_, currency) = db.money_ledger(account_id)?;
+    if currency != "EUR" {
+        bail!(tr("the card statement is in euros and the account is not"));
+    }
+    if let (Some(debit_date), Some(debit)) = (s.debit_date, s.debit) {
+        db.record_card_statement(account_id, closing, debit_date, debit, &s.key(closing))?;
+    }
+    Ok(())
 }
 
 pub(crate) fn choose_statement(o: &Ofx) -> anyhow::Error {
@@ -1238,6 +1265,19 @@ pub fn column_index(t: &Table, key: &str) -> Option<usize> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// Files go into one list only when they are surely of one account: the same card, the same IBAN.
+    #[test]
+    fn only_files_of_one_account_are_read_together() {
+        let card = |digits: &str| card_table(Statement { cards: vec![digits.into()], ..Default::default() });
+        assert!(fit_together(&card("5962"), &card("5962")));
+        assert!(!fit_together(&card("5962"), &card("1234")));
+        let list =
+            |iban: &str| movements_table(&crate::bank_pdf::Movements { iban: iban.into(), ..Default::default() });
+        assert!(fit_together(&list("IT00A"), &list("IT00A")));
+        assert!(!fit_together(&list("IT00A"), &list("IT00B")) && !fit_together(&list(""), &list("")));
+        assert!(!fit_together(&card("5962"), &list("IT00A")));
+    }
 
     #[test]
     fn separate_columns_with_preamble() {

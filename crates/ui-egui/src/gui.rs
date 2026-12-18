@@ -507,8 +507,6 @@ pub struct ImportState {
     pub table: Option<Table>,
     /// The other files read together with `table`, by date: their rows follow its rows in one list.
     pub others: Vec<(PathBuf, Table)>,
-    /// Where the rows of `table` and of each of `others` end in `rows`.
-    pub ends: Vec<usize>,
     /// Files chosen together that were left out, and why.
     pub left_out: Vec<String>,
     pub mapping: Mapping,
@@ -663,7 +661,9 @@ impl ImportState {
         let mut together = together.into_iter().map(|(part, _)| part);
         let Some((path, first)) = together.next() else { return true };
         self.others = together.collect();
+        // The files as read: Analyze reads them again, all of them.
         self.path_text = path.display().to_string();
+        self.more_files = self.others.iter().map(|(p, _)| p.clone()).collect();
         self.left_out = errors;
         self.use_settings(Settings::detected(&first), None);
         self.loaded = self.settings();
@@ -674,31 +674,11 @@ impl ImportState {
         self.reparse();
         true
     }
-    /// Imports the rows of each file read together, all or nothing: each with its own statement and what the user
-    /// said of its rows.
+    /// Imports the rows of all the files read together, as they were compared with the books, each file with its
+    /// own statement; all or nothing.
     pub fn import_all(&self, db: &Db, account: i64, choices: &importer::Choices) -> Result<ImportResult> {
-        let mut out = ImportResult::default();
-        let mut start = 0;
-        for (i, (t, end)) in self.tables().zip(self.ends.iter().copied()).enumerate() {
-            let rows = self.rows.get(start..end).unwrap_or_default();
-            let each = choices.likely.each.range(start..end).map(|(k, c)| (k - start, *c)).collect();
-            let likely = Decision { each, ..choices.likely.clone() };
-            let part = importer::Choices { likely, ..choices.clone() };
-            let skipped = if i == 0 { self.skipped } else { 0 };
-            let res = importer::import_with(db, account, t, rows, skipped, &part)?;
-            out.read += res.read;
-            out.added += res.added;
-            out.duplicates += res.duplicates;
-            out.skipped += res.skipped;
-            out.same += res.same;
-            out.categorized += res.categorized;
-            out.deletions.extend(res.deletions);
-            out.broken_rules.extend(res.broken_rules);
-            out.adopted.extend(res.adopted);
-            out.maybe_transfers.extend(res.maybe_transfers);
-            start = end;
-        }
-        Ok(out)
+        let tables: Vec<&Table> = self.tables().collect();
+        importer::import_together(db, account, &tables, &self.rows, self.skipped, choices)
     }
     /// The files read, the earliest first.
     pub fn tables(&self) -> impl Iterator<Item = &Table> {
@@ -708,9 +688,12 @@ impl ImportState {
     pub fn statements(&self) -> impl Iterator<Item = &importer::Statement> {
         self.tables().filter_map(|t| t.statement.as_ref())
     }
-    /// The balance that the latest file states, and its day.
+    /// The latest balance that the files state, and its day; one without a day only for a single file.
     pub fn stated_balance(&self) -> Option<(Cents, Option<NaiveDate>)> {
-        self.tables().last().and_then(|t| t.stated_balance())
+        if self.others.is_empty() {
+            return self.table.as_ref().and_then(|t| t.stated_balance());
+        }
+        self.tables().filter_map(|t| t.stated_balance()).filter(|(_, d)| d.is_some()).max_by_key(|(_, d)| *d)
     }
     pub fn can_import(&self) -> bool {
         self.statements().all(|s| s.is_sound() || (s.is_identified() && self.allow_mismatch))
@@ -723,18 +706,19 @@ impl ImportState {
     pub fn reparse(&mut self) {
         if self.table.is_some() {
             let settings = self.settings();
-            let (mut rows, mut skipped, mut problems, mut convincing, mut ends) =
-                (Vec::new(), 0, Vec::new(), true, Vec::new());
+            let (mut rows, mut skipped, mut problems, mut convincing) = (Vec::new(), 0, Vec::new(), true);
             for t in self.tables() {
                 let read = importer::read_rows(t, &settings);
                 convincing &= read.is_convincing();
                 rows.extend(read.rows);
                 skipped += read.skipped;
                 problems.extend(read.problems);
-                ends.push(rows.len());
             }
-            (self.rows, self.skipped, self.problems, self.convincing, self.ends) =
-                (rows, skipped, problems, convincing, ends);
+            // Files whose days overlap read as one list in the order of the days.
+            if !self.others.is_empty() {
+                rows.sort_by_key(|r| r.date);
+            }
+            (self.rows, self.skipped, self.problems, self.convincing) = (rows, skipped, problems, convincing);
         }
         self.likely.clear();
         self.deletions.clear();

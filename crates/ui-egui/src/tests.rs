@@ -484,6 +484,8 @@ fn files_chosen_together_are_one_list() {
     let payees: Vec<&str> = st.rows.iter().map(|r| r.payee.as_str()).collect();
     assert!(payees.len() == 3 && payees[0].contains("February") && payees[2].contains("Shop"), "{payees:?}");
     assert!(st.left_out.len() == 1 && st.left_out[0].contains("other.csv"));
+    // Analyze reads again the files of the list, the earliest first.
+    assert!(st.path_text.ends_with("2.csv") && st.more_files.len() == 1 && st.more_files[0].ends_with("3.csv"));
     st.compare(&db).unwrap();
     let shop = st.likely.iter().find(|l| l.payee.contains("Shop")).map(|l| l.index).unwrap();
     assert!(!st.can_import());
