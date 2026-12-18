@@ -88,7 +88,7 @@ impl App {
         {
             self.keep_in(&home, folder, moving);
         }
-        if item(ui, files, tr("Data file, synced folders…"), None) {
+        if item(ui, files, tr("Status of the data file and synchronisation…"), None) {
             self.open_file_window();
         }
         ui.separator();

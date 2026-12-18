@@ -159,7 +159,6 @@ impl Syncer {
 /// What the window of the data file is doing.
 #[derive(Default)]
 pub struct FileWindow {
-    moving: bool,
     closed: bool,
     /// What was asked of the disk, beside the window.
     asking: Option<mpsc::Receiver<Info>>,
@@ -416,7 +415,7 @@ impl App {
             return;
         }
         let button = ui.add(egui::Button::new(text).frame(false));
-        if button.on_hover_text(tr("Open another file, synced folders…")).clicked() && !self.editing() {
+        if button.on_hover_text(tr("Status of the data file and synchronisation…")).clicked() && !self.editing() {
             self.open_file_window();
         }
         let small = |ui: &mut Ui, text: String, color| {
@@ -534,33 +533,13 @@ impl App {
             }
             ui.separator();
             ui.horizontal(|ui| {
-                if ui.button(tr("📂 Open another data file…")).clicked()
-                    && let Some(p) =
-                        rfd::FileDialog::new().add_filter("CashCraft", &["db", "sqlite", "cashcraft"]).pick_file()
-                {
-                    open_this = Some(p);
-                }
                 if let Some(default) = w.info.as_ref().and_then(|i| i.default.clone())
                     && ui.button(tr("Open the default one")).clicked()
                 {
                     open_this = Some(default);
                 }
             });
-            ui.horizontal(|ui| {
-                let clicked = ui
-                    .button(tr("Keep it in a synced folder…"))
-                    .on_hover_text(tr(
-                        "A complete copy is put in the folder you choose, checked, and used from then on.",
-                    ))
-                    .clicked();
-                if self.file.shared.is_none() {
-                    ui.checkbox(&mut w.moving, tr("then remove the old file"));
-                }
-                if clicked && let Some(folder) = rfd::FileDialog::new().pick_folder() {
-                    w.error.clear();
-                    self.keep_in(&home, folder, w.moving);
-                }
-            });
+            // Opening another file, and saving or moving this one, are in the File menu (#93).
             if self.file.opening.is_some() {
                 ui.label(tr("Opening…"));
             }
