@@ -94,6 +94,8 @@ styles can be typed in either language. Only one separator before exactly three 
 it: `1.234` is 1234 in Italian, `1,234` is 1234 in English. Bank statements are read the same in
 every language.
 
+**Help › CashCraft Help** (F1) explains, in the language of the window and without a network, what each view does, with a page of keyboard shortcuts.
+
 Data stays on your computer in a single SQLite file. A file of an older format is updated when it
 is first opened, after a copy of it is saved beside it (`cashcraft.v1-backup.db` for version 0.1 or 0.2), or in the private folder for one in a synced folder.
 

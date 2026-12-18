@@ -6,6 +6,7 @@ mod dialogs;
 mod envelopes;
 mod forecast;
 pub mod gui;
+mod help;
 mod investments;
 mod invoices;
 mod ledger;

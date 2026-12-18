@@ -278,7 +278,7 @@ impl App {
                         if let View::Register(Some(a)) = self.view
                             && ui
                                 .button(tr("🔒 Reconcile"))
-                                .on_hover_text(tr("Check the account against a bank statement (⌘R)"))
+                                .on_hover_text(crate::gui::keys(tr("Check the account against a bank statement (⌘R)")))
                                 .clicked()
                         {
                             self.go(View::Reconcile(a));
@@ -290,14 +290,16 @@ impl App {
                         }
                         if ui
                             .button(tr("⬇ Import"))
-                            .on_hover_text(tr(
+                            .on_hover_text(crate::gui::keys(tr(
                                 "Import a bank statement (⌘I). You can also drop the file on the window.",
-                            ))
+                            )))
                             .clicked()
                         {
                             self.open_import(None);
                         }
-                        if primary_button(ui, tr("+ Transaction")).on_hover_text(tr("New transaction (⌘N)")).clicked()
+                        if primary_button(ui, tr("+ Transaction"))
+                            .on_hover_text(crate::gui::keys(tr("New transaction (⌘N)")))
+                            .clicked()
                         {
                             self.open_new_tx();
                         }
@@ -1447,7 +1449,9 @@ pub fn turn_button(ui: &mut Ui, t: &Transaction) -> bool {
         _ => tr("🔁 Turn into transfer…"),
     };
     ui.button(text)
-        .on_hover_text(tr("Money moved between two of your accounts is neither income nor an expense (⌘T)."))
+        .on_hover_text(crate::gui::keys(tr(
+            "Money moved between two of your accounts is neither income nor an expense (⌘T).",
+        )))
         .clicked()
 }
 
