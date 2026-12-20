@@ -73,6 +73,46 @@ fn entry(lines: Vec<NewLine>) -> NewEntry {
 }
 
 #[test]
+fn repository_tracks_whole_entries_and_preserves_concurrent_edits() {
+    let (db, _, _) = books();
+    let payment = entry(vec![line(ledger(&db, "Bank"), -100), line(ledger(&db, "Health"), 100)]);
+    assert!(db.pending_entries(10).unwrap().is_empty());
+    db.start_entry_tracking().unwrap();
+    assert_eq!(db.pending_entries(1).unwrap().len(), 1);
+    let existing = db.pending_entries(10).unwrap();
+    assert_eq!(existing.len(), 2);
+    db.start_entry_tracking().unwrap();
+    assert_eq!(db.pending_entries(10).unwrap(), existing);
+    for marker in existing {
+        assert!(db.acknowledge_entry(&marker).unwrap());
+    }
+    let id = db.post_entry(&payment).unwrap();
+    let pending = db.pending_entries(10).unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].entry_id, id);
+    assert!(!pending[0].deleted);
+    let before = dump(&db.conn);
+    let failed: anyhow::Result<()> = db.atomically(|| {
+        db.delete_entry(id)?;
+        assert!(db.pending_entries(1)?[0].deleted);
+        anyhow::bail!("cancel")
+    });
+    assert!(failed.is_err());
+    assert_eq!(dump(&db.conn), before);
+    db.conn.execute("UPDATE journal_postings SET memo='edited' WHERE entry_id=?1", [id]).unwrap();
+    assert!(!db.acknowledge_entry(&pending[0]).unwrap());
+    let edited = db.pending_entries(1).unwrap();
+    db.delete_entry(id).unwrap();
+    assert!(!db.acknowledge_entry(&edited[0]).unwrap());
+    let deleted = db.pending_entries(10).unwrap();
+    assert_eq!(deleted.len(), 1);
+    assert!(deleted[0].deleted);
+    assert!(db.acknowledge_entry(&deleted[0]).unwrap());
+    assert!(db.pending_entries(10).unwrap().is_empty());
+    assert_sound(&db, "repository");
+}
+
+#[test]
 fn an_unbalanced_entry_is_refused_and_the_books_do_not_change() {
     let (db, _, _) = books();
     let (bank, health, card) = (ledger(&db, "Bank"), ledger(&db, "Health"), ledger(&db, "Card"));

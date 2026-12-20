@@ -1244,6 +1244,32 @@ fn a_file_of_format_12_keeps_its_ends_as_dates() {
     assert_sound(&db, "opened");
 }
 
+#[test]
+fn repository_upgrades_format_14_and_keeps_the_queue_on_reopen() {
+    let dir = Dir::new("repository-format-14");
+    let (old, _) = Db::open(&dir.file()).unwrap();
+    old.add_account("Bank", AccountKind::Bank, "EUR", 123, "").unwrap();
+    for table in ["entries", "journal_postings"] {
+        for event in ["INSERT", "UPDATE", "DELETE"] {
+            old.conn.execute_batch(&format!("DROP TRIGGER queue_{table}_{event}")).unwrap();
+        }
+    }
+    old.conn.execute_batch("DROP TABLE repository_outbox; PRAGMA user_version=14;").unwrap();
+    let before = dump(&old.conn);
+    drop(old);
+    let (db, _) = Db::open(&dir.file()).unwrap();
+    assert_eq!(dump(&Connection::open(dir.0.join("books.v14-backup.db")).unwrap()), before);
+    assert!(db.pending_entries(10).unwrap().is_empty());
+    db.start_entry_tracking().unwrap();
+    let pending = db.pending_entries(10).unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_sound(&db, "upgraded");
+    drop(db);
+    let (db, _) = Db::open(&dir.file()).unwrap();
+    assert_eq!(db.pending_entries(10).unwrap(), pending);
+    assert_sound(&db, "reopened");
+}
+
 /// A file of format 13 takes the invoices, and their accounts in the chart, after a copy.
 #[test]
 fn a_file_of_format_13_takes_invoices() {
