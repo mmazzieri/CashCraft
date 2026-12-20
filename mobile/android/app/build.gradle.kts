@@ -56,11 +56,14 @@ fun readBrand(): Brand {
             wrong("serviceUrl must be empty or an https:// address with a host")
         }
     }
-    val icons = file.parentFile.resolve(need("icons"))
+    val source = file.parentFile.resolve(need("icons"))
+    // Only the five launcher icons are taken from the brand, so its folder cannot bring in other resources.
+    val icons = layout.buildDirectory.dir("brand/res").get().asFile
+    icons.deleteRecursively()
     for (density in listOf("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")) {
-        if (!icons.resolve("mipmap-$density/ic_launcher.png").isFile) {
-            wrong("icons: $icons has no mipmap-$density/ic_launcher.png")
-        }
+        val icon = source.resolve("mipmap-$density/ic_launcher.png")
+        if (!icon.isFile) wrong("icons: $source has no mipmap-$density/ic_launcher.png")
+        icon.copyTo(icons.resolve("mipmap-$density/ic_launcher.png"))
     }
     return Brand(appName, applicationId, serviceUrl, icons)
 }
