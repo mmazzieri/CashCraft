@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">CashCraft</string>
     <string name="welcome">Scegli la cartella che contiene il file dei dati di CashCraft, o dove crearne uno nuovo. Chiudi CashCraft sul computer prima di usare lo stesso file sul telefono.</string>
     <string name="choose_folder">Scegli la cartella</string>
     <string name="which">Quale file dei dati?</string>

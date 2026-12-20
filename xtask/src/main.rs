@@ -16,7 +16,7 @@ fn run(args: &[&str]) -> bool {
 fn mobile_icons() -> Result<(), Box<dyn std::error::Error>> {
     let mobile = Path::new(env!("CARGO_MANIFEST_DIR")).join("../mobile");
     for (name, size) in [("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)] {
-        let dir = mobile.join(format!("android/app/src/main/res/mipmap-{name}"));
+        let dir = mobile.join(format!("android/brand/cashcraft/res/mipmap-{name}"));
         std::fs::create_dir_all(&dir)?;
         cashcraft_icon::render_with_margin(size, 0.04).save(dir.join("ic_launcher.png"))?;
     }
