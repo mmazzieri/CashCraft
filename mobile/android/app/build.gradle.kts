@@ -1,3 +1,5 @@
+import java.net.URI
+import java.net.URISyntaxException
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -51,7 +53,7 @@ fun readBrand(): Brand {
     }
     val serviceUrl = p.getProperty("serviceUrl")?.trim().orEmpty()
     if (serviceUrl.isNotEmpty()) {
-        val uri = try { java.net.URI(serviceUrl) } catch (e: java.net.URISyntaxException) { null }
+        val uri = try { URI(serviceUrl) } catch (e: URISyntaxException) { null }
         if (uri == null || uri.scheme != "https" || uri.host.isNullOrEmpty() || uri.rawUserInfo != null) {
             wrong("serviceUrl must be empty or an https:// address with a host")
         }
