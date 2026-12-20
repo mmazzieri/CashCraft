@@ -567,7 +567,7 @@ impl Db {
         /// What a number of JSON holds exactly.
         const MOST: i64 = 9_000_000_000_000_000;
         const RANDOM: i64 = 100_000_000;
-        if !self.spread_ids {
+        if !self.spread_ids && self.meta("repository_tracking").as_deref() != Some("1") {
             return Ok(None);
         }
         let (last, random): (i64, i64) = self

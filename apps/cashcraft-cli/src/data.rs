@@ -12,6 +12,9 @@ use std::time::Instant;
 
 #[derive(Subcommand, Debug)]
 pub enum DataCmd {
+    /// Synchronize a private local file with Craft Repository
+    #[command(subcommand)]
+    Repository(crate::repository::Command),
     /// Where the data file is, how it is used and whether everything is saved in it
     Status,
     /// Remember how to use this data file: auto, direct (where it lies) or shared (through a private copy)
@@ -50,6 +53,7 @@ pub fn run(home: &Home, path: &Path, asked: Use, cmd: DataCmd, as_json: bool) ->
         if is_shared { Ok(shared()) } else { Err(anyhow!(tr("the data file is used directly"))) }
     };
     match cmd {
+        DataCmd::Repository(command) => return crate::repository::run(home, path, asked, command, as_json),
         DataCmd::Status => {
             let s = is_shared.then(shared);
             // A file that is not there is not made by asking.

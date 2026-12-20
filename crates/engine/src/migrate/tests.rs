@@ -1254,7 +1254,9 @@ fn repository_upgrades_format_14_and_keeps_the_queue_on_reopen() {
             old.conn.execute_batch(&format!("DROP TRIGGER queue_{table}_{event}")).unwrap();
         }
     }
-    old.conn.execute_batch("DROP TABLE repository_outbox; PRAGMA user_version=14;").unwrap();
+    old.conn
+        .execute_batch("DROP TABLE repository_state; DROP TABLE repository_outbox; PRAGMA user_version=14;")
+        .unwrap();
     let before = dump(&old.conn);
     drop(old);
     let (db, _) = Db::open(&dir.file()).unwrap();

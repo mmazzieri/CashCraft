@@ -20,6 +20,8 @@ Rust crates are listed with their licenses by `cargo deny list`; `cargo deny che
 
 | Crate | Version | License |
 |---|---|---|
+| [craft-repository-client, craft-repository-protocol and craft-repository-reference (tests)](https://github.com/mmazzieri/craft-repository/tree/103378759c9e9025e3c81b80c30a9d3ea2ce2950) | 0.1.0 | MIT OR Apache-2.0 |
+| tiny_http (CLI integration tests) | 0.12 | MIT OR Apache-2.0 |
 | egui, eframe (and egui-wgpu, egui-winit) | 0.37 | MIT OR Apache-2.0 |
 | rfd | 0.17.2 | MIT |
 | winresource (build only, Windows: the icon inside the executable) | 0.1 | MIT |

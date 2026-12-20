@@ -1,9 +1,9 @@
 # The data file
 
-## Repository tracking (engine only, format 15)
+## Repository tracking (format 15)
 
 Opening an older file upgrades it after a backup. Older builds cannot open format 15.
-Tracking is off by default. No command or window enables it yet, and no data is sent.
+Tracking is off by default. [Repository commands](repository.md) enable it on a private local replica.
 
 On a private replica, `Db::start_entry_tracking` queues all existing entries once. Triggers on entries and
 journal postings keep one marker per entry in `repository_outbox` within the transaction that edits the books.
@@ -12,8 +12,9 @@ cannot discard a later edit. The marker contains no copy of the financial data.
 
 Read `pending_entries` and the corresponding entries with all postings in a single transaction. Release the
 transaction before network I/O. Persist the client's sync state and acknowledge the exact markers together
-in a second transaction. The queue only tracks ledger entries. Stable remote identities, related records
-such as accounts and categories, and applying remote changes without echoing them still need a sync adapter.
+in a second transaction. The queue tracks ledger entries. The CLI also compares the other tables against
+the last synchronized book. The local `repository_state` table keeps the origin, space, sync cursor and
+previous records. A standalone export omits the binding and starts with an empty queue.
 
 ## Choosing the file
 

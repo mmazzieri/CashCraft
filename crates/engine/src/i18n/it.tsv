@@ -1527,3 +1527,36 @@ Status of the data file and synchronisation…	Stato dell'archivio e sincronizza
 📖 CashCraft Help	📖 Guida di CashCraft
 CashCraft Help	Guida di CashCraft
 Keyboard shortcuts	Scorciatoie da tastiera
+book already connected	libro già collegato
+book not connected	libro non collegato
+wrong server or space	server o spazio errato
+the local file changed during sync. Retry sync	il file locale è cambiato durante la sincronizzazione. Riprovare
+a queued entry changed. Retry sync	un movimento in coda è cambiato. Riprovare la sincronizzazione
+account already initialized	account già inizializzato
+unknown CashCraft space	spazio CashCraft sconosciuto
+use a private local file	usare un file locale privato
+choose a new private local file	scegliere un nuovo file locale privato
+book connected. Use sync to resume the initial upload	libro collegato. Usare sync per riprendere il caricamento iniziale
+wrong repository URL	URL del repository errato
+unexpected command	comando inatteso
+missing scheme	schema dell'URL mancante
+missing authority	indirizzo del server mancante
+use an HTTPS origin or an HTTP loopback address	usare un indirizzo HTTPS oppure HTTP sul dispositivo locale
+cannot contact Craft Repository	impossibile contattare Craft Repository
+initial upload has not finished	caricamento iniziale incompleto
+CashCraft record exceeds server limits	il record di CashCraft supera i limiti del server
+another device wrote during sync. Retry sync	un altro dispositivo ha scritto durante la sincronizzazione. Riprovare
+repository history went backwards	la cronologia del repository è tornata a una versione precedente
+issued invoice changed	fattura emessa modificata
+issued invoice lines changed	righe di una fattura emessa modificate
+reconciled posting changed	registrazione riconciliata modificata
+invalid ledger	libro contabile non valido
+broken references	riferimenti mancanti
+unsupported CashCraft tables	tabelle CashCraft non supportate
+unsupported CashCraft format	formato CashCraft non supportato
+incomplete CashCraft snapshot	copia di CashCraft incompleta
+CashCraft record mismatch	record CashCraft non corrispondente
+duplicate CashCraft record	record CashCraft duplicato
+invalid CashCraft record	record CashCraft non valido
+CashCraft round trip changed the data	i dati sono cambiati dopo la ricostruzione del libro
+invalid posting counter	contatore delle registrazioni non valido
