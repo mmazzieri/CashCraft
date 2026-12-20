@@ -53,7 +53,7 @@ icons=res
 |---|---|
 | `appName` | The name under the icon and at the top of the app; one line of at most 50 characters. |
 | `applicationId` | The app's identifier on the phone and in the store, like `org.example.ledger`. |
-| `serviceUrl` | The address of the synchronisation service the app uses by default, `https://` only; empty for none. The app reads it as `BuildConfig.SERVICE_URL`. CashCraft has no such service yet, so no screen uses it today. |
+| `serviceUrl` | The address of the synchronisation service the app uses by default, `https://` only; empty for none. The build puts it in `BuildConfig.SERVICE_URL`. CashCraft has no such service yet: the field is reserved for it, nothing reads it today, and setting it does not make the app synchronise. |
 | `icons` | A folder, relative to the file, with `mipmap-mdpi`, `mipmap-hdpi`, `mipmap-xhdpi`, `mipmap-xxhdpi` and `mipmap-xxxhdpi`, each holding an `ic_launcher.png` (48, 72, 96, 144 and 192 pixels). |
 
 Every key is required except `serviceUrl`, and an unknown key stops the build, so a misspelt one is not silently ignored. Build with `./gradlew assembleRelease -Pbrand=/path/to/brand.properties`, or set `CASHCRAFT_BRAND` to the path; a relative path starts from `mobile/android`. CashCraft's own brand is `mobile/android/brand/cashcraft`, and `mobile/android/brand/example` is the example above, which the `Mobile` workflow builds to check that every value reaches the app.

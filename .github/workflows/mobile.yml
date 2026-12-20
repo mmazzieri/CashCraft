@@ -56,8 +56,9 @@ jobs:
           check() { # brand file, name, identifier, service address
             ./gradlew --no-daemon assembleDebug -Pbrand="$1"
             "$aapt2" dump badging "$apk" > badging.txt
-            grep -q "^package: name='$3'" badging.txt || { echo "wrong identifier"; cat badging.txt; exit 1; }
-            grep -q "^application-label:'$2'$" badging.txt || { echo "wrong name"; cat badging.txt; exit 1; }
+            id="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" badging.txt)"
+            [ "$id" = "$3" ] || { echo "wrong identifier: $id"; exit 1; }
+            grep -qxF "application-label:'$2'" badging.txt || { echo "wrong name"; cat badging.txt; exit 1; }
             grep -qF "SERVICE_URL = \"$4\";" "$config" || { echo "wrong service"; cat "$config"; exit 1; }
             unzip -p "$apk" "$icon" | cmp - "$(dirname "$1")/res/mipmap-xxxhdpi/ic_launcher.png" \
               || { echo "wrong icon"; exit 1; }

@@ -50,8 +50,11 @@ fun readBrand(): Brand {
         wrong("applicationId '$applicationId' is not an Android application id, like org.example.app")
     }
     val serviceUrl = p.getProperty("serviceUrl")?.trim().orEmpty()
-    if (serviceUrl.isNotEmpty() && !Regex("https://[^\\s\"\\\\]+").matches(serviceUrl)) {
-        wrong("serviceUrl must be empty or an https:// address")
+    if (serviceUrl.isNotEmpty()) {
+        val uri = try { java.net.URI(serviceUrl) } catch (e: java.net.URISyntaxException) { null }
+        if (uri == null || uri.scheme != "https" || uri.host.isNullOrEmpty() || uri.rawUserInfo != null) {
+            wrong("serviceUrl must be empty or an https:// address with a host")
+        }
     }
     val icons = file.parentFile.resolve(need("icons"))
     for (density in listOf("mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")) {
@@ -64,10 +67,11 @@ fun readBrand(): Brand {
 
 val brand = readBrand()
 
-/** The name as an Android string resource: quotes, backslashes and a leading @ or ? are escaped. */
+/** The name as an Android string resource, in quotes so its spaces are kept as written. */
 fun resourceText(s: String): String {
     val escaped = s.replace("\\", "\\\\").replace("'", "\\'").replace("\"", "\\\"")
-    return if (escaped.startsWith("@") || escaped.startsWith("?")) "\\$escaped" else escaped
+    val literal = if (escaped.startsWith("@") || escaped.startsWith("?")) "\\$escaped" else escaped
+    return "\"$literal\""
 }
 
 /** A Java string literal for BuildConfig. */
