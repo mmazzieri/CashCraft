@@ -35,3 +35,29 @@ Android, with the SDK and NDK: `rustup target add aarch64-linux-android x86_64-l
 iOS, on a Mac with Xcode: `rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios`, `brew install xcodegen`, then `cd mobile/ios && xcodegen generate && open CashCraft.xcodeproj`.
 
 The `Mobile` workflow builds both; the Android build is kept as an artifact.
+
+## Another brand
+
+The licence lets anyone publish the phone apps under a name of their own. The same code builds under another brand from a file kept outside the repository; nothing in it needs editing, and a build without such a file is CashCraft's.
+
+**Android.** The brand is a properties file, in UTF-8:
+
+```properties
+appName=Example Ledger
+applicationId=org.example.ledger
+serviceUrl=https://sync.example.org
+icons=res
+```
+
+| Key | What it is |
+|---|---|
+| `appName` | The name under the icon and at the top of the app; one line of at most 50 characters. |
+| `applicationId` | The app's identifier on the phone and in the store, like `org.example.ledger`. |
+| `serviceUrl` | The address of the synchronisation service the app uses by default, `https://` only; empty for none. The build puts it in `BuildConfig.SERVICE_URL`. CashCraft has no such service yet: the field is reserved for it, nothing reads it today, and setting it does not make the app synchronise. |
+| `icons` | A folder, relative to the file, with `mipmap-mdpi`, `mipmap-hdpi`, `mipmap-xhdpi`, `mipmap-xxhdpi` and `mipmap-xxxhdpi`, each holding an `ic_launcher.png` (48, 72, 96, 144 and 192 pixels). Only those five files are taken from it. |
+
+Every key is required except `serviceUrl`, and an unknown key stops the build, so a misspelt one is not silently ignored. Build with `./gradlew assembleRelease -Pbrand=/path/to/brand.properties`, or set `CASHCRAFT_BRAND` to the path; a relative path starts from `mobile/android`. CashCraft's own brand is `mobile/android/brand/cashcraft`, and `mobile/android/brand/example` is the example above, which the `Mobile` workflow builds to check that every value reaches the app.
+
+The texts that name CashCraft in other places stay as they are: they speak of the program on the computer and of its data file, which keep that name whatever the phone app is called. The version, the signing key and the store listing are the publisher's own and are not part of the brand file.
+
+**iOS** follows in a later change.

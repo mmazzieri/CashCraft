@@ -45,6 +45,26 @@ jobs:
         with:
           name: cashcraft-android-debug
           path: mobile/android/app/build/outputs/apk/debug/*.apk
+      - name: Build under another brand and check what reaches the app
+        working-directory: mobile/android
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          aapt2="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2"
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          config=app/build/generated/source/buildConfig/debug/it/mauromazzieri/cashcraft/BuildConfig.java
+          icon=res/mipmap-xxxhdpi-v4/ic_launcher.png
+          check() { # brand file, name, identifier, service address
+            ./gradlew --no-daemon assembleDebug -Pbrand="$1"
+            "$aapt2" dump badging "$apk" > badging.txt
+            id="$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" badging.txt)"
+            [ "$id" = "$3" ] || { echo "wrong identifier: $id"; exit 1; }
+            grep -qxF "application-label:'$2'" badging.txt || { echo "wrong name"; cat badging.txt; exit 1; }
+            grep -qF "SERVICE_URL = \"$4\";" "$config" || { echo "wrong service"; cat "$config"; exit 1; }
+            unzip -p "$apk" "$icon" | cmp - "$(dirname "$1")/res/mipmap-xxxhdpi/ic_launcher.png" \
+              || { echo "wrong icon"; exit 1; }
+          }
+          check brand/example/brand.properties "Example Ledger" org.example.ledger https://sync.example.org
+          check brand/cashcraft/brand.properties CashCraft it.mauromazzieri.cashcraft ""
 
   ios:
     runs-on: macos-latest
