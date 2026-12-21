@@ -10,6 +10,11 @@ rust-version = "1.95"
 repository = "https://github.com/mmazzieri/CashCraft"
 publish = false
 
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 

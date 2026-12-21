@@ -377,8 +377,9 @@ pub struct Db {
 /// tags and the texts of the bank, in tables with other names, 9 the reconciliations with the bank, with the postings
 /// in a table with another name again, 10 the envelopes, 11 the values of investment accounts: see `docs/ledger.md`,
 /// `docs/reconcile.md`, `docs/envelopes.md` and `docs/investments.md`), 12 the last date of a scheduled item, 13 whether that end was chosen as a
-/// number of times, 14 the customers, items, quotes, invoices and credit notes (`docs/invoices.md`).
-pub const SCHEMA_VERSION: i64 = 14;
+/// number of times, 14 the customers, items, quotes, invoices and credit notes (`docs/invoices.md`),
+/// 15 the optional queue of changed entries (`docs/data-file.md`).
+pub const SCHEMA_VERSION: i64 = 15;
 
 /// Tables of formats 0 and 1 with their name in 2. The rules have another one since 8. A window of an older program that has the file open
 /// fails at once when it writes to one, instead of doing half of what it was asked.
@@ -539,6 +540,7 @@ impl Db {
                 self.conn.execute_batch(ENVELOPE_SCHEMA)?;
                 self.conn.execute_batch(VALUATION_SCHEMA)?;
                 self.conn.execute_batch(INVOICE_SCHEMA)?;
+                crate::repository::install(&self.conn)?;
             }
             self.conn.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             Ok(())
@@ -565,7 +567,7 @@ impl Db {
         /// What a number of JSON holds exactly.
         const MOST: i64 = 9_000_000_000_000_000;
         const RANDOM: i64 = 100_000_000;
-        if !self.spread_ids {
+        if !self.spread_ids && self.meta("repository_tracking").as_deref() != Some("1") {
             return Ok(None);
         }
         let (last, random): (i64, i64) = self

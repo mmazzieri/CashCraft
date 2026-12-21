@@ -81,6 +81,8 @@
   the card, whichever of the two is imported first, and linked when you confirm. See [docs/cards.md](docs/cards.md).
 - **Command line and MCP**: every operation also works without the window, from
   `cashcraft-cli` or an AI agent. The window refreshes when they change the data.
+- **Craft Repository**. [Synchronize two private local books](docs/repository.md) with an encrypted repository
+  using `cashcraft-cli data repository`. Sync runs on demand. Ordinary local books need no account.
 - **Synced folders**: the data file can be in OneDrive, iCloud Drive, Google Drive, Dropbox or Syncthing and on a network
   drive. CashCraft works on a private copy and replaces the file whole; when two computers change it, both
   versions are kept. Click the path at the bottom of the window. See [docs/data-file.md](docs/data-file.md).
