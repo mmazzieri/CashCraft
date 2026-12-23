@@ -42,3 +42,28 @@ targets:
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
+        # Statements shared from another app, or opened with CashCraft in Files, come as a copy.
+        LSSupportsOpeningDocumentsInPlace: false
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Bank statement
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - com.adobe.pdf
+              - public.comma-separated-values-text
+              - public.tab-separated-values-text
+              - com.microsoft.excel.xls
+              - org.openxmlformats.spreadsheetml.sheet
+              - it.mauromazzieri.cashcraft.ofx
+              - it.mauromazzieri.cashcraft.excel
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: it.mauromazzieri.cashcraft.ofx
+            UTTypeDescription: OFX statement
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [ofx, qfx]
+          # Some banks export Excel workbooks with this extension.
+          - UTTypeIdentifier: it.mauromazzieri.cashcraft.excel
+            UTTypeDescription: Excel workbook
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [excel]
