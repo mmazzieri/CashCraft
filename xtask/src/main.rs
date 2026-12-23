@@ -12,30 +12,6 @@ fn run(args: &[&str]) -> bool {
     Command::new(env!("CARGO")).args(args).status().map(|s| s.success()).unwrap_or(false)
 }
 
-/// Writes the phone apps' icons; Apple's has no transparency.
-fn mobile_icons() -> Result<(), Box<dyn std::error::Error>> {
-    let mobile = Path::new(env!("CARGO_MANIFEST_DIR")).join("../mobile");
-    for (name, size) in [("mdpi", 48), ("hdpi", 72), ("xhdpi", 96), ("xxhdpi", 144), ("xxxhdpi", 192)] {
-        let dir = mobile.join(format!("android/brand/cashcraft/res/mipmap-{name}"));
-        std::fs::create_dir_all(&dir)?;
-        cashcraft_icon::render_with_margin(size, 0.04).save(dir.join("ic_launcher.png"))?;
-    }
-    let icon = cashcraft_icon::render(1024);
-    // The tile's own colour, from its left edge at mid height, for the corners iOS rounds itself.
-    let behind = icon.get_pixel(12, 512).0;
-    let square = image::RgbImage::from_fn(1024, 1024, |x, y| {
-        let [r, g, b, a] = icon.get_pixel(x, y).0;
-        let mix = |c: u8, under: u8| {
-            let a = u32::from(a);
-            u8::try_from((u32::from(c) * a + u32::from(under) * (255 - a)) / 255).unwrap_or(u8::MAX)
-        };
-        let [br, bg, bb, _] = behind;
-        image::Rgb([mix(r, br), mix(g, bg), mix(b, bb)])
-    });
-    square.save(mobile.join("ios/CashCraft/Assets.xcassets/AppIcon.appiconset/icon-1024.png"))?;
-    Ok(())
-}
-
 /// Writes `assets/app-icon`, scaled by `crates/icon` from `cashcraft-source.png`.
 fn icons() -> Result<(), Box<dyn std::error::Error>> {
     let out = Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/app-icon");
@@ -64,7 +40,7 @@ fn main() -> ExitCode {
                 && run(&["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"])
                 && run(&["test", "--workspace"])
         }
-        "icons" => match icons().and_then(|()| mobile_icons()) {
+        "icons" => match icons() {
             Ok(()) => true,
             Err(e) => {
                 eprintln!("error: {e}");
