@@ -41,6 +41,8 @@ Android, with the SDK and NDK: `rustup target add aarch64-linux-android x86_64-l
 
 iOS, on a Mac with Xcode: `rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios`, `brew install xcodegen`, then `cd mobile/ios && xcodegen generate && open CashCraft.xcodeproj`.
 
+On an iPhone the app is tried through TestFlight: the `TestFlight` workflow, run by hand for a branch, builds it for the App Store, signs it with an App Store Connect API key and uploads it; the build number is the run's. Once: the app is made in App Store Connect with the bundle id `it.mauromazzieri.cashcraft`, an API key with the Admin role is made, and its secrets are loaded (`APP_STORE_CONNECT_KEY`, the .p8 file as text, `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`; `APPLE_TEAM_ID` is the one of the macOS packages).
+
 The `Mobile` workflow builds both; the Android build is kept as an artifact.
 
 ## Another brand
