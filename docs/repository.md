@@ -61,6 +61,8 @@ cashcraft-cli --db second.db data repository sync
 ```
 
 Concurrent edits to different records merge. An entry with all its postings is one record.
+A draft and all of its lines are resolved together. Two invoices from the same quote and two
+valuations for the same account and day also require a choice.
 If both versions of a record changed differently, sync stops and lists the conflicting keys.
 Clone the remote space into another new file to inspect it. Replace CODE below with the review
 code from the conflict report. A change to either book invalidates the code. After review, choose the local

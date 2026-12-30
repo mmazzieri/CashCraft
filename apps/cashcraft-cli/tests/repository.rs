@@ -5,6 +5,13 @@ use craft_repository_reference::Reference;
 use std::{process::Command, sync::Arc};
 use tiny_http::Server;
 
+struct TestDir(std::path::PathBuf);
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn cli_exchanges_private_books() {
     let server = Arc::new(Server::http("127.0.0.1:0").unwrap());
@@ -38,6 +45,7 @@ fn cli_exchanges_private_books() {
         server.server_addr().to_ip().unwrap().port()
     ));
     std::fs::create_dir(&dir).unwrap();
+    let _cleanup = TestDir(dir.clone());
     let run = |file: &str, args: &[&str], ok: bool| {
         let out = Command::new(env!("CARGO_BIN_EXE_cashcraft-cli"))
             .env("CASHCRAFT_LANG", "en")
@@ -83,5 +91,4 @@ fn cli_exchanges_private_books() {
     drop(copy);
     server.unblock();
     handle.join().unwrap();
-    std::fs::remove_dir_all(dir).unwrap();
 }

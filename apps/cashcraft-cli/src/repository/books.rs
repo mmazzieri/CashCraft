@@ -161,7 +161,49 @@ pub(super) fn replace(db: &Db, book: &Book) -> Result<()> {
     ensure!(read(db)? == *book, tr("CashCraft round trip changed the data"));
     db.check_repository_bounds()?;
     db.check_repository_credit()?;
+    ensure!(
+        !c.prepare(
+            "SELECT quote_id FROM sale_documents WHERE quote_id IS NOT NULL GROUP BY quote_id HAVING COUNT(*)>1"
+        )?
+        .exists([])?,
+        tr("multiple invoices for one quote")
+    );
+    ensure!(!c.prepare("SELECT v.account_id FROM valuations v JOIN entries e ON v.entry_id=e.id GROUP BY v.account_id,e.date HAVING COUNT(*)>1")?.exists([])?,tr("multiple valuations for one account on the same day"));
     Ok(())
+}
+
+// Choose a whole document, including lines recreated under new IDs. Two drafts made
+// from one quote, or values for one account/day, represent the same logical change.
+fn groups(book: &Book) -> Result<BTreeMap<String, BTreeMap<&str, &Item>>> {
+    let mut owners = BTreeMap::new();
+    for (id, item) in book {
+        if item.table == "sale_documents" {
+            let group = item
+                .row
+                .get("quote_id")
+                .and_then(Value::as_i64)
+                .map_or_else(|| id.clone(), |quote| format!("invoice_for/{quote}"));
+            owners.insert(id.clone(), group);
+        } else if item.table == "valuations" {
+            let entry = format!("entries/{}", item.row.get("entry_id").context("missing valuation entry")?);
+            let date = book.get(&entry).and_then(|v| v.row.get("date")).context("missing valuation date")?;
+            let group =
+                format!("valuation/{}/{date}", item.row.get("account_id").context("missing investment account")?);
+            owners.insert(entry, group.clone());
+            owners.insert(id.clone(), group);
+        }
+    }
+    let mut result = BTreeMap::new();
+    for (id, item) in book {
+        let group = if item.table == "sale_lines" {
+            let owner = format!("sale_documents/{}", item.row.get("document_id").context("missing document id")?);
+            owners.get(&owner).context("orphan sale line")?
+        } else {
+            owners.get(id).unwrap_or(id)
+        };
+        result.entry(group.clone()).or_insert_with(BTreeMap::new).insert(id.as_str(), item);
+    }
+    Ok(result)
 }
 
 pub(super) fn merge(
@@ -172,13 +214,14 @@ pub(super) fn merge(
 ) -> Result<(Book, Vec<String>)> {
     let mut merged = Book::new();
     let mut conflicts = vec![];
-    for k in local.keys().chain(remote.keys()).collect::<BTreeSet<_>>() {
-        let (b, l, r) = (base.get(k), local.get(k), remote.get(k));
+    let (old, here, there) = (groups(base)?, groups(local)?, groups(remote)?);
+    for k in here.keys().chain(there.keys()).collect::<BTreeSet<_>>() {
+        let (b, l, r) = (old.get(k), here.get(k), there.get(k));
         let take = if l == b || l == r {
             r
         } else if r == b {
             l
-        } else if let (Some(left), Some(right)) = (l, r)
+        } else if let (Some(left), Some(right)) = (local.get(k), remote.get(k))
             && matches!(left.table.as_str(), "posting_ids" | "sqlite_sequence")
         {
             let field = if left.table == "posting_ids" { "last" } else { "seq" };
@@ -194,8 +237,10 @@ pub(super) fn merge(
                 _ => r,
             }
         };
-        if let Some(item) = take {
-            merged.insert(k.clone(), item.clone());
+        if let Some(group) = take {
+            for (&key, &item) in group {
+                ensure!(merged.insert(key.to_owned(), item.clone()).is_none(), tr("duplicate CashCraft record"));
+            }
         }
     }
     if choice.is_none() && !conflicts.is_empty() {

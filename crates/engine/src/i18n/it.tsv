@@ -1559,3 +1559,5 @@ only the original book can number quotes, invoices and credit notes	Solo il libr
 invalid credit notes in the synchronized book	Note di credito non valide nel libro sincronizzato
 book changed since conflict review. Run sync again	Il libro è cambiato dopo la verifica dei conflitti. Ripetere la sincronizzazione
 cannot lock this book for synchronization	Impossibile bloccare il libro per la sincronizzazione
+multiple invoices for one quote	Più fatture per lo stesso preventivo
+multiple valuations for one account on the same day	Più valutazioni dello stesso conto nella stessa data

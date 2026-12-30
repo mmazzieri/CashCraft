@@ -262,3 +262,65 @@ fn independently_valid_books_cannot_merge_past_the_balance_limit() {
         sound(&b);
     });
 }
+#[test]
+fn conflicts_select_whole_drafts_and_one_conversion_per_quote() {
+    use cashcraft_engine::invoices::{Customer, DocDraft, DocLine};
+    let (mut s, mut space, a) = setup();
+    let customer = a.save_customer(&Customer { name: "Test".into(), ..Default::default() }).unwrap();
+    let cat = a.category_by_path("Service", true, true).unwrap();
+    let date = chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+    let draft = |amount| DocDraft {
+        customer_id: customer,
+        date,
+        due_date: None,
+        series: String::new(),
+        notes: String::new(),
+        lines: vec![DocLine {
+            description: "Service".into(),
+            quantity: 1000,
+            unit_price: amount,
+            tax_rate: 0,
+            category_id: Some(cat),
+            ..Default::default()
+        }],
+    };
+    let id = a.create_invoice(&draft(1000)).unwrap();
+    let quote = a.create_quote(&draft(3000)).unwrap();
+    exchange(&a, &mut s, &mut space).unwrap();
+    let b = checkout(&mut s, &mut space, URL).unwrap();
+    let base = books::read(&a).unwrap();
+    a.update_document(id, &draft(1200)).unwrap();
+    b.update_document(id, &draft(1400)).unwrap();
+    let first = a.invoice_from_quote(quote, date, false).unwrap();
+    let second = b.invoice_from_quote(quote, date, false).unwrap();
+    let (merged, conflicts) =
+        books::merge(&base, &books::read(&a).unwrap(), &books::read(&b).unwrap(), Some(Choice::Local)).unwrap();
+    assert_eq!(conflicts.len(), 2);
+    let restored = verify(&merged).unwrap();
+    assert_eq!(restored.document(id).unwrap().totals.total, 1200);
+    assert_eq!(restored.document(quote).unwrap().made_invoice_id, Some(first));
+    assert!(restored.document(second).is_err());
+    sound(&restored);
+    sound(&a);
+    sound(&b);
+}
+#[test]
+fn simultaneous_valuations_are_a_single_conflict() {
+    let (mut s, mut space, a) = setup();
+    let fund = a.add_account("Fund", AccountKind::Investment, "EUR", 10000, "").unwrap();
+    exchange(&a, &mut s, &mut space).unwrap();
+    let b = checkout(&mut s, &mut space, URL).unwrap();
+    let base = books::read(&a).unwrap();
+    let day = chrono::NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
+    a.record_valuation(fund, day, 12000).unwrap();
+    b.record_valuation(fund, day, 13000).unwrap();
+    let (merged, conflicts) =
+        books::merge(&base, &books::read(&a).unwrap(), &books::read(&b).unwrap(), Some(Choice::Remote)).unwrap();
+    assert_eq!(conflicts.len(), 1);
+    let restored = verify(&merged).unwrap();
+    assert_eq!(restored.valuations(fund).unwrap().len(), 1);
+    assert_eq!(restored.performance(fund).unwrap().balance, 13000);
+    sound(&restored);
+    sound(&a);
+    sound(&b);
+}

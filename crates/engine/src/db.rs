@@ -564,6 +564,10 @@ impl Db {
     /// computers change, a number that none of them gives, so that an id which somebody remembers is of the same row or
     /// of none. It grows, as ids are the order in which rows were written: minutes since 2026, then eight random digits.
     pub(crate) fn new_id(&self, table: &str) -> Result<Option<i64>> {
+        self.new_id_after(table, 0)
+    }
+
+    pub(crate) fn new_id_after(&self, table: &str, floor: i64) -> Result<Option<i64>> {
         /// What a number of JSON holds exactly.
         const MOST: i64 = 9_000_000_000_000_000;
         const RANDOM: i64 = 100_000_000;
@@ -576,9 +580,16 @@ impl Db {
             .query_row([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         let minutes = (chrono::Utc::now().timestamp() - 1_767_225_600).max(60) / 60;
         let digits = random.rem_euclid(RANDOM);
-        let id = minutes.saturating_mul(RANDOM).saturating_add(digits).max(last.saturating_add(1 + digits));
+        let id = minutes.saturating_mul(RANDOM).saturating_add(digits).max(last.max(floor).saturating_add(1 + digits));
         if id <= MOST {
             return Ok(Some(id));
+        }
+        if floor > 0 {
+            let available = MOST.saturating_sub(floor);
+            if available <= 0 {
+                anyhow::bail!(tr("the amounts in the data file are too large"));
+            }
+            return Ok(Some(floor + 1 + random.rem_euclid(available)));
         }
         // A clock, or a file, that went too far: any number that is free.
         let mut id = random;
