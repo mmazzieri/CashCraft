@@ -9,6 +9,18 @@ use crate::testing::Seeded;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
+#[test]
+fn repository_posting_ids_spread_above_the_last_deleted_one() {
+    let db = Db::open_in_memory().unwrap();
+    db.start_entry_tracking().unwrap();
+    let last = 8_000_000_000_000_000_i64;
+    db.conn.execute("UPDATE posting_ids SET last=?1", [last]).unwrap();
+    let candidates: HashSet<_> = (0..8).map(|_| db.next_posting_id().unwrap()).collect();
+    assert!(candidates.iter().all(|n| *n > last && *n < (1 << 53)));
+    assert!(candidates.len() > 1);
+    assert_sound(&db, "posting ids");
+}
+
 const STATEMENT: &str =
     "Data;Descrizione;Importo\n02/01/2026;BAR;-1,20\n10/01/2026;STIPENDIO;1500,00\n20/01/2026;SUPERMERCATO;-80,30\n";
 

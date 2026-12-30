@@ -580,6 +580,16 @@ impl Db {
         Ok(())
     }
 
+    /// A snapshot restore touches every account, even if no posting ran through save_entry.
+    pub fn check_repository_bounds(&self) -> Result<()> {
+        let ids = self
+            .conn
+            .prepare("SELECT id FROM ledger_accounts")?
+            .query_map([], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        self.check_bounds(&ids)
+    }
+
     fn check_draft(&self, d: &Draft) -> Result<()> {
         if d.lines.len() < 2 {
             bail!(tr("an entry needs at least two postings"));

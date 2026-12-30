@@ -252,6 +252,17 @@ impl Db {
         Ok(())
     }
 
+    /// Recompute after combining independent edits from two devices with triggers enabled.
+    pub fn revalue_repository(&self) -> Result<()> {
+        self.atomically(|| {
+            let mut st = self.conn.prepare("SELECT DISTINCT account_id FROM valuations")?;
+            for id in st.query_map([], |r| r.get(0))? {
+                self.revalue(id?)?;
+            }
+            Ok(())
+        })
+    }
+
     /// Gives each entry of the values of an account the amount that takes its balance, on its day, to the value.
     fn revalue(&self, account: i64) -> Result<()> {
         let (ledger, currency) = self.money_ledger(account)?;

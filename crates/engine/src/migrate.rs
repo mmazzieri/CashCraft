@@ -179,7 +179,8 @@ impl Db {
         let eleventh = tenth && self.has_table("valuations")?;
         let twelfth = eleventh && self.has_column("scheduled_items", "last_date")?;
         let thirteenth = twelfth && self.has_column("scheduled_items", "end_by_times")?;
-        let current = thirteenth && self.has_table("sale_documents")?;
+        let fourteenth = thirteenth && self.has_table("sale_documents")?;
+        let current = fourteenth && self.has_table("repository_outbox")?;
         if current && !self.has_leftovers()? {
             return self.drop_leftovers();
         }
@@ -187,6 +188,7 @@ impl Db {
         let from = match (again, dated, current) {
             (false, _, _) => 1,
             (_, false, _) => 2,
+            (_, _, false) if fourteenth => 14,
             (_, _, false) if thirteenth => 13,
             (_, _, false) if twelfth => 12,
             (_, _, false) if eleventh => 11,
@@ -258,6 +260,7 @@ impl Db {
                     .execute_batch("ALTER TABLE scheduled_items ADD COLUMN end_by_times INTEGER NOT NULL DEFAULT 0")?;
             }
             self.conn.execute_batch(INVOICE_SCHEMA)?;
+            crate::repository::install(&self.conn)?;
             Ok(())
         })();
         if done.is_err()

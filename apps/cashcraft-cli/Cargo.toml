@@ -19,6 +19,13 @@ chrono.workspace = true
 clap.workspace = true
 serde_json.workspace = true
 serde.workspace = true
+rusqlite.workspace = true
+ureq.workspace = true
+rustls-native-certs.workspace = true
+craft-repository-client = { git = "https://github.com/mmazzieri/craft-repository", rev = "103378759c9e9025e3c81b80c30a9d3ea2ce2950", version = "=0.1.0" }
+craft-repository-protocol = { git = "https://github.com/mmazzieri/craft-repository", rev = "103378759c9e9025e3c81b80c30a9d3ea2ce2950", version = "=0.1.0" }
 
 [dev-dependencies]
+tiny_http = "0.12"
+craft-repository-reference = { git = "https://github.com/mmazzieri/craft-repository", rev = "103378759c9e9025e3c81b80c30a9d3ea2ce2950", version = "=0.1.0" }
 cashcraft-engine = { workspace = true, features = ["test-support"] }

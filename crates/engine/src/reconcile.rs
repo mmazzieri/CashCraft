@@ -564,7 +564,7 @@ impl Db {
             |r| r.get(0),
         )?;
         let next = floor.checked_add(1).ok_or_else(too_big)?;
-        Ok(self.new_id("journal_postings")?.filter(|id| *id >= next).unwrap_or(next))
+        Ok(self.new_id_after("journal_postings", floor)?.unwrap_or(next))
     }
 
     fn reconciliation_row(&self, id: i64) -> Result<Row> {
