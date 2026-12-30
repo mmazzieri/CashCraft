@@ -31,6 +31,11 @@ The command creates a new space and prints its ID. If the first transfer is inte
 the file is connected, resume with `sync`. The offline `status` reports the connection,
 initial upload and pending ledger entries. A zero count says nothing about other changes or devices.
 
+The original book is the only replica that can assign quote numbers and issue invoices and
+credit notes. Other devices can prepare drafts and sync them back for issuance. Always use
+`clone` to add a device. Copying an active database duplicates its identity and issuing authority.
+Keep backups and standalone exports out of service while the original is still issuing documents.
+
 ```sh
 cashcraft-cli --db first.db data repository create
 cashcraft-cli --db first.db data repository status
@@ -57,7 +62,8 @@ cashcraft-cli --db second.db data repository sync
 
 Concurrent edits to different records merge. An entry with all its postings is one record.
 If both versions of a record changed differently, sync stops and lists the conflicting keys.
-Clone the remote space into another new file to inspect it. After review, choose the local
+Clone the remote space into another new file to inspect it. Replace CODE below with the review
+code from the conflict report. A change to either book invalidates the code. After review, choose the local
 or remote version for **all conflicting records**. This includes conflicts with deletions.
 The command saves verified standalone copies of both books beside the local file before
 applying that choice. It reports both paths. Inconsistent combinations such as broken references,
@@ -66,7 +72,7 @@ before retrying. An interrupted or racing sync may already have published a comp
 Run sync again to reconcile the local cursor.
 
 ```sh
-cashcraft-cli --db first.db data repository sync --resolve local
+cashcraft-cli --db first.db data repository sync --resolve local --review CODE
 ```
 
 To leave the service, export a new standalone database and open the reported path.

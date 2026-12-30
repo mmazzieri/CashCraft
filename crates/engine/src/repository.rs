@@ -7,7 +7,8 @@ pub(crate) fn install(conn: &Connection) -> Result<()> {
     // No foreign key: deleting an entry must leave a pending deletion.
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS repository_state(
-            id INTEGER PRIMARY KEY CHECK(id=1), state BLOB NOT NULL
+            id INTEGER PRIMARY KEY CHECK(id=1), state BLOB NOT NULL,
+            issuer INTEGER NOT NULL DEFAULT 0 CHECK(issuer IN (0,1))
         );
         CREATE TABLE IF NOT EXISTS repository_outbox(
         entry_id INTEGER PRIMARY KEY, revision BLOB NOT NULL DEFAULT (randomblob(16))

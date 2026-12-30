@@ -159,6 +159,8 @@ pub(super) fn replace(db: &Db, book: &Book) -> Result<()> {
     );
     ensure!(db.verify_ledger()?.problems.is_empty() && db.trial_balance(None)?.is_zero(), tr("invalid ledger"));
     ensure!(read(db)? == *book, tr("CashCraft round trip changed the data"));
+    db.check_repository_bounds()?;
+    db.check_repository_credit()?;
     Ok(())
 }
 
@@ -197,10 +199,7 @@ pub(super) fn merge(
         }
     }
     if choice.is_none() && !conflicts.is_empty() {
-        bail!(
-            "conflicts: {}. No data replaced. Inspect a separate clone, then use --resolve local or --resolve remote",
-            conflicts.iter().take(20).cloned().collect::<Vec<_>>().join(", ")
-        );
+        return Ok((merged, conflicts));
     }
     for version in [local, remote] {
         protect_issued(version, &merged)?;
@@ -222,6 +221,16 @@ fn protect_issued(source: &Book, merged: &Book) -> Result<()> {
         if line.table == "sale_lines"
             && line.row.get("document_id").and_then(Value::as_i64).is_some_and(|id| issued.contains(&id))
         {
+            if let (Some(old), Some(new)) = (source.get(key), merged.get(key))
+                && let Some(id) = old.row.get("category_id").and_then(Value::as_i64)
+                && !merged.contains_key(&format!("categories/{id}"))
+            {
+                let mut cleared = old.clone();
+                cleared.row.insert("category_id".into(), Value::Null);
+                if &cleared == new {
+                    continue;
+                }
+            }
             ensure!(source.get(key) == merged.get(key), tr("issued invoice lines changed"));
         }
     }

@@ -41,6 +41,7 @@ fn cli_exchanges_private_books() {
     let run = |file: &str, args: &[&str], ok: bool| {
         let out = Command::new(env!("CARGO_BIN_EXE_cashcraft-cli"))
             .env("CASHCRAFT_LANG", "en")
+            .env("CASHCRAFT_PRIVATE", dir.join("private"))
             .env("CASHCRAFT_DB", dir.join(file))
             .env("CASHCRAFT_REPOSITORY", &origin)
             .env("CASHCRAFT_TOKEN", &token)

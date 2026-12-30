@@ -903,7 +903,10 @@ impl Db {
         self.atomically(|| {
             // A quote has its number from the start: none of the law's rules is about quotes.
             let (year, number) = match kind {
-                DocKind::Quote => (Some(d.date.year()), Some(self.next_number(kind, &series, d.date.year())?)),
+                DocKind::Quote => {
+                    self.require_issuer()?;
+                    (Some(d.date.year()), Some(self.next_number(kind, &series, d.date.year())?))
+                }
                 _ => (None, None),
             };
             self.conn.execute(
@@ -1121,6 +1124,36 @@ impl Db {
         })
     }
 
+    fn require_issuer(&self) -> Result<()> {
+        if self.conn.prepare("SELECT 1 FROM repository_state WHERE issuer=0")?.exists([])? {
+            bail!(tr("only the original book can number quotes, invoices and credit notes"));
+        }
+        Ok(())
+    }
+
+    /// Validate the cumulative credit after restoring independent records.
+    pub fn check_repository_credit(&self) -> Result<()> {
+        let mut invoices = self
+            .conn
+            .prepare("SELECT DISTINCT invoice_id FROM sale_documents WHERE status='issued' AND kind='credit_note'")?;
+        for id in invoices.query_map([], |r| r.get(0))? {
+            let invoice = self.document(id?)?;
+            let left = self.credit_left(&invoice)?;
+            if invoice.kind != DocKind::Invoice
+                || invoice.status != Status::Issued
+                || left.total < 0
+                || left.by_rate.iter().any(|(rate, (net, tax))| {
+                    let (n, t) =
+                        invoice.totals.taxes.iter().find(|r| r.tax_rate == *rate).map_or((0, 0), |r| (r.net, r.tax));
+                    !within(*net, n) || !within(*tax, t)
+                })
+            {
+                bail!(tr("invalid credit notes in the synchronized book"));
+            }
+        }
+        Ok(())
+    }
+
     /// What an invoice still has that credit notes can take back: in all, and before tax and in tax at each rate.
     fn credit_left(&self, inv: &Document) -> Result<Left> {
         let all: Vec<DocLine> = inv.lines.iter().map(|l| l.line.clone()).collect();
@@ -1152,6 +1185,7 @@ impl Db {
     /// dates go in the same order.
     pub fn issue_document(&self, id: i64) -> Result<Document> {
         self.atomically(|| {
+            self.require_issuer()?;
             let h = self.head(id)?;
             if h.kind == DocKind::Quote {
                 bail!(tr("a quote is not issued: make an invoice of it"));

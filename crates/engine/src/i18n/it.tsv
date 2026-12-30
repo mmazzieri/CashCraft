@@ -1560,3 +1560,7 @@ duplicate CashCraft record	record CashCraft duplicato
 invalid CashCraft record	record CashCraft non valido
 CashCraft round trip changed the data	i dati sono cambiati dopo la ricostruzione del libro
 invalid posting counter	contatore delle registrazioni non valido
+only the original book can number quotes, invoices and credit notes	Solo il libro originale può numerare preventivi, fatture e note di credito
+invalid credit notes in the synchronized book	Note di credito non valide nel libro sincronizzato
+book changed since conflict review. Run sync again	Il libro è cambiato dopo la verifica dei conflitti. Ripetere la sincronizzazione
+cannot lock this book for synchronization	Impossibile bloccare il libro per la sincronizzazione

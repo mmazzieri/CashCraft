@@ -33,8 +33,11 @@ pub enum Command {
     Clone { space: String },
     /// Exchange changes. Conflicting records require a choice and both versions are backed up
     Sync {
-        #[arg(long, value_enum)]
+        #[arg(long, value_enum, requires = "review")]
         resolve: Option<Choice>,
+        /// Review code from the failed sync, valid only for the versions inspected
+        #[arg(long, requires = "resolve")]
+        review: Option<String>,
     },
     /// Show local connection and pending ledger entries without contacting the server
     Status,
@@ -53,13 +56,26 @@ struct Binding {
     space: String,
     cache: space::Cache,
     uploading: bool,
+    device: String,
+    pending: Vec<Publication>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Publication {
+    token: String,
+    local: books::Book,
+    published: books::Book,
+}
+
+fn nonce() -> Result<String> {
+    Ok(craft_repository_client::SpaceKeys::new_record_id()?)
 }
 fn load(db: &Db) -> Result<Option<Vec<u8>>> {
     Ok(db.conn.query_row("SELECT state FROM repository_state WHERE id=1", [], |r| r.get(0)).optional()?)
 }
 fn save(db: &Db, b: &Binding) -> Result<()> {
     db.conn.execute(
-        "INSERT INTO repository_state VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET state=excluded.state",
+        "INSERT INTO repository_state(id,state) VALUES(1,?1) ON CONFLICT(id) DO UPDATE SET state=excluded.state",
         [serde_json::to_vec(b)?],
     )?;
     db.set_meta("repository_tracking", "1")?;
@@ -76,8 +92,12 @@ fn bind(db: &Db, url: &str, space: &Space) -> Result<()> {
                 space: space.keys.space().into(),
                 cache: space::Cache::default(),
                 uploading: true,
+                device: nonce()?,
+                pending: vec![],
             },
-        )
+        )?;
+        db.conn.execute("UPDATE repository_state SET issuer=1 WHERE id=1", [])?;
+        Ok(())
     })
 }
 fn verify(book: &books::Book) -> Result<Db> {
@@ -89,7 +109,17 @@ fn checkout<E: Endpoint>(s: &mut Session<E>, space: &mut Space, url: &str) -> Re
     let mut cache = space::Cache::default();
     cache.receive(s, space)?;
     let db = verify(&cache.book(&space.keys)?)?;
-    save(&db, &Binding { url: url.into(), space: space.keys.space().into(), cache, uploading: false })?;
+    save(
+        &db,
+        &Binding {
+            url: url.into(),
+            space: space.keys.space().into(),
+            cache,
+            uploading: false,
+            device: nonce()?,
+            pending: vec![],
+        },
+    )?;
     Ok(db)
 }
 fn transfer<E: Endpoint>(
@@ -97,20 +127,61 @@ fn transfer<E: Endpoint>(
     s: &mut Session<E>,
     space: &mut Space,
     url: &str,
-    choice: Option<Choice>,
+    resolution: Option<(Choice, &str)>,
     dir: &Path,
 ) -> Result<Value> {
-    let (before, local, markers) = db.atomically(|| {
+    // Keep a second sync process from superseding an in-flight publication intent.
+    // Ordinary edits remain possible while the network is in use.
+    let _lock = if let Some(path) = &db.path {
+        let mut name = path.canonicalize()?.into_os_string();
+        name.push(".repository-lock");
+        let lock = OpenOptions::new().create(true).truncate(false).write(true).open(name)?;
+        lock.try_lock().context(tr("cannot lock this book for synchronization"))?;
+        Some(lock)
+    } else {
+        None
+    };
+    let (mut before, local, markers) = db.atomically(|| {
         Ok((load(db)?.context(tr("book not connected"))?, books::read(db)?, db.pending_entries(u32::MAX)?))
     })?;
     let mut b: Binding = serde_json::from_slice(&before)?;
     ensure!(url == b.url && space.keys.space() == b.space, tr("wrong server or space"));
-    let base = if b.uploading { books::Book::new() } else { b.cache.book(&space.keys)? };
+    let mut base = if b.uploading { books::Book::new() } else { b.cache.book(&space.keys)? };
     let received = b.cache.receive(s, space)?;
     let remote =
         if b.uploading && !b.cache.has_head(&space.keys)? { books::Book::new() } else { b.cache.book(&space.keys)? };
-    let (merged, conflicts) = books::merge(&base, &local, &remote, choice)?;
-    verify(&merged)?;
+    // The head and receipt are one server write. Even if its reply was lost and another
+    // device has since published, replay only edits made after our attempted publication.
+    let mut effective = local.clone();
+    let receipts = b.cache.receipts(&space.keys)?;
+    let confirmed = std::mem::take(&mut b.pending).into_iter().find(|p| receipts.get(&b.device) == Some(&p.token));
+    if let Some(p) = &confirmed {
+        base = p.published.clone();
+        effective = base.clone();
+        for key in p.local.keys().chain(local.keys()) {
+            if p.local.get(key) != local.get(key) {
+                if let Some(value) = local.get(key) {
+                    effective.insert(key.clone(), value.clone());
+                } else {
+                    effective.remove(key);
+                }
+            }
+        }
+    }
+    let review = space.keys.record_id(&serde_json::to_vec(&(&base, &effective, &remote))?)?;
+    if let Some((_, code)) = resolution {
+        ensure!(code == review, tr("book changed since conflict review. Run sync again"));
+    }
+    let (merged, conflicts) = books::merge(&base, &effective, &remote, resolution.map(|v| v.0))?;
+    if resolution.is_none() && !conflicts.is_empty() {
+        anyhow::bail!(
+            "conflicts: {}. Inspect the books, then use --resolve local or --resolve remote with --review {review}",
+            conflicts.iter().take(20).cloned().collect::<Vec<_>>().join(", ")
+        );
+    }
+    let checked = verify(&merged)?;
+    checked.revalue_repository()?;
+    let merged = books::read(&checked)?;
     let backups = if !conflicts.is_empty() {
         let left = verify(&local)?.copy_into(dir, "local-conflict")?;
         let right = verify(&remote)?.copy_into(dir, "remote-conflict")?;
@@ -118,7 +189,24 @@ fn transfer<E: Endpoint>(
     } else {
         vec![]
     };
-    let sent = b.cache.send(s, space, &merged)?;
+    let token = nonce()?;
+    let receipt = if merged != remote {
+        let mut durable: Binding = serde_json::from_slice(&before)?;
+        durable.pending = confirmed.into_iter().collect();
+        durable.pending.push(Publication { token: token.clone(), local: local.clone(), published: merged.clone() });
+        db.atomically(|| {
+            ensure!(
+                load(db)?.as_deref() == Some(&before) && books::read(db)? == local,
+                tr("the local file changed during sync. Retry sync")
+            );
+            save(db, &durable)
+        })?;
+        before = serde_json::to_vec(&durable)?;
+        Some((b.device.as_str(), token.as_str()))
+    } else {
+        None
+    };
+    let sent = b.cache.send(s, space, &merged, receipt)?;
     b.uploading = false;
     books::transaction(db, || {
         ensure!(
@@ -228,12 +316,12 @@ fn action(home: &Home, path: &Path, asked: Use, cmd: Command) -> Result<Value> {
             transfer(&db, &mut s, &mut space, &url, None, dir)
                 .context(tr("book connected. Use sync to resume the initial upload"))
         }
-        Command::Sync { resolve } => {
+        Command::Sync { resolve, review } => {
             let db = local()?;
             let b: Binding = serde_json::from_slice(&load(&db)?.context(tr("book not connected"))?)?;
             ensure!(url == b.url, tr("wrong repository URL"));
             let mut space = open(&mut s, &b.space)?;
-            transfer(&db, &mut s, &mut space, &url, resolve, dir)
+            transfer(&db, &mut s, &mut space, &url, resolve.zip(review.as_deref()), dir)
         }
         Command::Status | Command::Export { .. } => anyhow::bail!(tr("unexpected command")),
     }

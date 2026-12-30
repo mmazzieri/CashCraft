@@ -18,6 +18,8 @@ pub(super) struct Cache {
 struct Head {
     format: u32,
     pages: Vec<String>,
+    #[serde(default)]
+    receipts: BTreeMap<String, String>,
 }
 
 impl Replica for Cache {
@@ -61,7 +63,7 @@ fn fetch<'a>(keys: &SpaceKeys, records: &'a Records, id: &str) -> Result<&'a str
     ensure!(keys.record_id(data.as_bytes())? == id, tr("CashCraft record mismatch"));
     Ok(data)
 }
-fn encode(keys: &SpaceKeys, book: &Book) -> Result<Records> {
+fn encode(keys: &SpaceKeys, book: &Book, receipts: BTreeMap<String, String>) -> Result<Records> {
     let mut records = Records::new();
     let mut ids = Vec::new();
     for pair in book {
@@ -71,11 +73,17 @@ fn encode(keys: &SpaceKeys, book: &Book) -> Result<Records> {
     for page in ids.chunks(512) {
         pages.push(object(keys, &mut records, serde_json::to_string(page)?)?);
     }
-    records.insert(head(keys)?, serde_json::to_string(&Head { format: 15, pages })?);
+    records.insert(head(keys)?, serde_json::to_string(&Head { format: 15, pages, receipts })?);
     Ok(records)
 }
 
 impl Cache {
+    pub fn receipts(&self, keys: &SpaceKeys) -> Result<BTreeMap<String, String>> {
+        match self.records.get(&head(keys)?) {
+            Some(data) => Ok(serde_json::from_str::<Head>(data)?.receipts),
+            None => Ok(BTreeMap::new()),
+        }
+    }
     pub fn has_head(&self, keys: &SpaceKeys) -> Result<bool> {
         Ok(self.records.contains_key(&head(keys)?))
     }
@@ -113,8 +121,18 @@ impl Cache {
         Ok(report.received)
     }
 
-    pub fn send<E: Endpoint>(&mut self, s: &mut Session<E>, space: &mut Space, book: &Book) -> Result<usize> {
-        let target = encode(&space.keys, book)?;
+    pub fn send<E: Endpoint>(
+        &mut self,
+        s: &mut Session<E>,
+        space: &mut Space,
+        book: &Book,
+        receipt: Option<(&str, &str)>,
+    ) -> Result<usize> {
+        let mut receipts = self.receipts(&space.keys)?;
+        if let Some((device, token)) = receipt {
+            receipts.insert(device.into(), token.into());
+        }
+        let target = encode(&space.keys, book, receipts)?;
         let head = head(&space.keys)?;
         let limits = s.info()?.limits;
         let mut stage = Batch { session: s, space, state: &mut self.state, limits, count: 0, bytes: 0 };
